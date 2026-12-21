@@ -2,10 +2,18 @@
 
 Android 8+ 的有限阅读器。每天一份简报，读完就停。无需注册应用账号，无广告，无自建后端，无第三方运行库。
 
-## 0.5 · 用一句话设置关注
+## 0.6 · 让助手联网找源
+
+打开「关注 → 告诉助手想看什么」，发送“我想关注 Android 和机器人，每天三条”。无需提供 RSS 地址或模型密钥。默认在本机提取主题。开启模型后，也会用现有服务生成规则草案。每次输入最多搜索两个主题，发送前请确认不含私人信息。
+
+应用将主题发送至 Feedly 订阅目录和 Google 新闻，直接连接候选网站检查内容。即使不开启付费模型，搜索也需要联网。应用只接受公开 HTTPS 地址，检查最多三次跳转，读取不超过 2 MB。仅保留可解析且含可打开的 HTTPS 文章链接、标题或正文命中主题（或来源名命中）的订阅。可识别的最新日期早于 180 天则跳过，无日期不代表内容新鲜。核验不等于事实核查。网络限制、目录覆盖、服务限流或超时会影响结果。
+
+结果列出域名、文章样例、匹配依据和可用的更新日期。点「一键订阅」同时保存当前规则与所选来源，保留已有订阅，总计最多 8 个。可继续订阅多个，或点「前往今日简报」。已有清单可以手动重新生成。没有合适结果时可缩短主题、重试或使用精选目录。
+
+## 用一句话设置关注
 
 1. 首次启动点「用一句话开始」，升级用户从「关注 → 和助手聊聊关注需求」进入。输入“关注 AI 和开源，每天五条，三分钟，屏蔽广告”。可以接着说“改成两条”。每轮沿用上次草案，不会自动保存。
-2. 点「下一步」，核对关键词、屏蔽词、条数和时间。新用户会看到预选来源，已有用户保留原订阅。选择 1–8 个来源，保存后回到「今日」。
+2. 点「下一步」，核对关键词、屏蔽词、条数和时间。已有用户保留原订阅。选择 1–8 个来源，保存后回到「今日」。
 3. 点「生成今日简报」。修改规则后可从简报底部手动重新生成。确认后会替换未读清单，保留已读记录，没有新结果时保留原简报。再次生成会重新计算本次预算。
 
 默认本地解析支持“关注”“只看”“屏蔽”“清空屏蔽”“不限主题”和中文或阿拉伯数字的分钟数、条数。关注词是任一匹配的硬过滤，内容太少可留空。复杂表达建议启用模型。对话用于订阅设置，临时草案不会跨页面保存。
@@ -54,7 +62,8 @@ MIT License
 模型响应测试仅在开发机使用 org.json，无需真实密钥。将 Maven Central 的 org.json:json:20240303 放到 build/json.jar 后运行
 
 ```sh
-javac -encoding UTF-8 -cp build/json.jar -d build/test src/Digest.java src/Agent.java src/PreferencesPlan.java src/Sources.java tests/AgentTest.java tests/SetupTest.java
+javac -encoding UTF-8 -cp build/json.jar -d build/test src/Digest.java src/Agent.java src/PreferencesPlan.java src/Sources.java src/Discovery.java tests/AgentTest.java tests/SetupTest.java tests/DiscoveryTest.java
+java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.DiscoveryTest
 java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.SetupTest
 java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.AgentTest
 ```
