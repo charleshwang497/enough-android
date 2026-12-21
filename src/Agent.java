@@ -43,15 +43,40 @@ final class Agent {
         if(used.size()!=items.size())throw new IOException();
         return out;
     }
-    static List<Item> run(List<Item> items,String goal,String key)throws Exception{
-        HttpURLConnection c=(HttpURLConnection)new URL("https://api.openai.com/v1/chat/completions").openConnection();
+    static final String[] names={"OpenAI · GPT-4.1 mini","DeepSeek · Flash","通义千问 · Qwen Plus（北京）"};
+    static final String[] models={"gpt-4.1-mini","deepseek-flash","qwen-plus"};
+    static String endpoint(int provider,String workspace){
+        if(provider==0)return "https://api.openai.com/v1/chat/completions";
+        if(provider==1)return "https://api.deepseek.com/chat/completions";
+        if(provider!=2||!workspace.matches("[a-zA-Z0-9-]{1,63}"))throw new IllegalArgumentException();
+        return "https://"+workspace+".cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions";
+    }
+    static JSONObject prompt(String instructions,String input)throws Exception{
+        return new JSONObject().put("response_format",new JSONObject().put("type","json_object"))
+            .put("messages",new JSONArray().put(new JSONObject().put("role","system").put("content",instructions))
+            .put(new JSONObject().put("role","user").put("content",input)));
+    }
+    static JSONObject content(String raw)throws Exception{
+        return new JSONObject(new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content"));
+    }
+    static PreferencesPlan plan(PreferencesPlan previous,String text,int provider,String workspace,String key)throws Exception{
+        String instruction="你是订阅助手。根据用户指令修改上一份配置，未提及字段保持原值。只输出 JSON 对象，字段 goal 中文阅读目标最多80字，terms 匹配任一的关键词含中英文同义词，blocked 负面关键词，两者用英文逗号分隔的字符串，minutes 整数1到15，count 整数1到10。仅修改条数时间时不要改主题。";
+        JSONObject request=prompt(instruction,new JSONObject().put("current",previous.json()).put("message",text).toString());
+        return PreferencesPlan.decode(content(call(request,provider,workspace,key)));
+    }
+    static String call(JSONObject body,int provider,String workspace,String key)throws Exception{
+        body.put("model",models[provider]);
+        if(provider!=0)body.remove("store");
+        if(provider==1)body.put("thinking",new JSONObject().put("type","disabled"));
+        if(provider==2)body.put("enable_thinking",false);
+        HttpURLConnection c=(HttpURLConnection)new URL(endpoint(provider,workspace)).openConnection();
         try{
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(35000);
             c.setRequestMethod("POST");c.setDoOutput(true);
             c.setRequestProperty("Authorization","Bearer "+key);
             c.setRequestProperty("Content-Type","application/json");
-            try(OutputStream out=c.getOutputStream()){out.write(request(items,goal).toString().getBytes("UTF-8"));}
-            if(c.getResponseCode()!=200)throw new IOException();
+            try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes("UTF-8"));}
+            if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());
             try(InputStream in=c.getInputStream()){
                 ByteArrayOutputStream buf=new ByteArrayOutputStream();
                 byte[] data=new byte[4096];int n;
@@ -59,7 +84,7 @@ final class Agent {
                     if(buf.size()>128000)throw new IOException();
                     buf.write(data,0,n);
                 }
-                return decode(buf.toString("UTF-8"),items);
+                return buf.toString("UTF-8");
             }
         }finally{c.disconnect();}
     }

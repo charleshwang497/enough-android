@@ -25,7 +25,7 @@ public class Main extends Activity {
     LinearLayout page,container;
     Dock nav;
     FrameLayout stage;
-    boolean assistant;
+    boolean assistant,chatting;
     String renderedDay="",renderedEdition="";
     int readingY;
     ScrollView outgoing;
@@ -56,7 +56,7 @@ public class Main extends Activity {
         GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;
     }
     void navigate(int index){
-        if(index==tab&&!assistant){
+        if(index==tab&&!assistant&&!chatting){
             if(android.animation.ValueAnimator.areAnimatorsEnabled())scroll.smoothScrollTo(0,0);
             else scroll.scrollTo(0,0);
             return;
@@ -79,7 +79,7 @@ public class Main extends Activity {
                 stage.getOverlay().add(outgoing);
             }else stage.removeView(scroll);
         }
-        tab=index;assistant=false;
+        tab=index;assistant=false;chatting=false;
         scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
         page=column();container=page;
         page.setPadding(dp(20),dp(14),dp(20),dp(22));scroll.addView(page);
@@ -107,7 +107,7 @@ public class Main extends Activity {
         container=page;
     }
     public void onBackPressed(){
-        if(assistant){profile();return;} if(tab==-2){intro();return;} if(tab>0||tab<0&&!get("sources").isEmpty())home();else super.onBackPressed();
+        if(assistant){profile();return;} if(chatting&&tab==1){settings();return;} if(tab==-2){intro();return;} if(tab>0||tab<0&&!get("sources").isEmpty())home();else super.onBackPressed();
     }
     TextView label(String s,int size){
         TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setLineSpacing(dp(size==16?6:3),1);
@@ -144,24 +144,179 @@ public class Main extends Activity {
         container.addView(e);return e;
     }
     void intro(){
-        reset(-1);hero("留一点空白","每天一份简报\n读完，回到生活。");
-        card();label("01   选来源",18);label("先试试两个开源项目的更新，或换成常看的博客。",15);
-        label("02   定时间",18);label("默认每天 3 分钟。关注词留空，就能看到所有主题。",15);
-        label("03   读完就停",18);label("手动生成，最多十条。点「读完」后不再补位。",15);
+        reset(-1);hero("每天，刚刚好","三步定制你的简报");
+        card();label("01    说说你关心什么",19);
+        label("比如「关注 AI 和开源，每天五条，三分钟，屏蔽广告」。无需密钥也能识别常见句式。",15);
+        label("02    选来源，确认规则",19);
+        label("从精选目录中选择，或粘贴网站、RSS、GitHub 项目地址。",15);
+        label("03    获取今日简报",19);
+        label("默认本地整理。需要中文摘要或每天自动生成？在「我的 → 简报助手」开启。",15);
         container=page;
-        if(get("sources").isEmpty()){
-            action("用示例订阅开始",v->{p.edit().putString("sources",DEFAULTS).putString("mins","3").apply();home();});
-            button("自己选择订阅",false,v->settings());
-        }else action("回到今日",v->home());
+        action("用一句话开始",v->chat());
+        button("直接选择来源",false,v->settings());
+        if(!get("sources").isEmpty())button("回到今日",false,v->home());
+    }
+    PreferencesPlan current(){
+        return new PreferencesPlan(get("goal"),Agent.clip(get("terms"),240),Agent.clip(get("blocked"),240),Integer.parseInt(p.getString("mins","3")),p.getInt("limit",10));
+    }
+    void chat(){
+        reset(get("sources").isEmpty()?-2:1);
+        chatting=true;hero("关注助手","01   /   说出你的需求");
+        PreferencesPlan[] draft={current()};
+        card();label("想把时间留给什么？",20);
+        label(get("secret").isEmpty()?"本地识别 · 试试「关注」「只看」「屏蔽」「每天几条」「几分钟」。复杂需求可在我的 → 简报助手开启模型。":"将发送本次输入和当前规则给 "+Agent.names[p.getInt("provider",0)]+"，按用量计费。",14);
+        EditText message=edit("可点示例填入，也可以自己写","unused","");
+        message.setMinLines(2);message.setHint("关注 AI 和开源，每天五条，三分钟");
+        message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(320)});
+        TextView send=label("发送需求 ↑",17);
+        send.setBackground(round(INK,16));send.setTextColor(Color.WHITE);send.setGravity(Gravity.CENTER);send.setMinHeight(dp(50));
+        LinearLayout thread=column();container.addView(thread,0);
+        LinearLayout examples=column();container.addView(examples);container=examples;
+        for(String example:new String[]{"关注 AI 和开源，每天五条，三分钟","只看科学和太空，屏蔽广告","关注效率和设计，每天两分钟"})
+            button(example,false,v->{message.setText(example);message.setSelection(example.length());});
+        send.setOnClickListener(v->{
+            String text=message.getText().toString().trim();
+            if(text.isEmpty()){toast("先写下关注需求");return;}
+            ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(message.getWindowToken(),0);
+            examples.removeAllViews();send.setEnabled(false);send.setText("正在整理…");message.setEnabled(false);
+            Thread task=new Thread(()->{
+                PreferencesPlan next=null;
+                String mode="本地识别";
+                Map<String,?> config=p.getAll();
+                String secret=(String)config.get("secret");
+                if(secret!=null&&!secret.isEmpty())try{
+                    int provider=config.containsKey("provider")?(Integer)config.get("provider"):0;
+                    next=Agent.plan(draft[0],text,provider,(String)config.get("workspace"),Vault.unlock(secret));
+                    mode=Agent.names[provider];
+                }catch(Exception e){mode="模型请求失败 · 本地识别";}
+                if(next==null)try{next=draft[0].local(text);}catch(Exception ignored){}
+                PreferencesPlan answer=next;String caption=mode;
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing()||!send.isAttachedToWindow())return;
+                    send.setEnabled(true);send.setText("继续调整 ↑");message.setEnabled(true);
+                    if(answer==null){toast("请缩短描述或手动设置");return;}
+                    PreferencesPlan old=draft[0];
+                    boolean unchanged=old.terms.equals(answer.terms)&&old.goal.equals(answer.goal)&&old.blocked.equals(answer.blocked)&&old.minutes==answer.minutes&&old.count==answer.count;
+                    draft[0]=answer;container=thread;
+                    label("我   /   "+text,15).setGravity(Gravity.END);
+                    label(caption,13);
+                    if(unchanged)label("规则没有变化。试试「只看科学」或「改成每天两条」。",15);
+                    label("每天最多 "+answer.count+" 条 · "+answer.minutes+" 分钟\n关注   "+(answer.terms.isEmpty()?"不限":answer.terms)+"\n屏蔽   "+(answer.blocked.isEmpty()?"无":answer.blocked),17);
+                    if(!answer.goal.isEmpty())label("目标   "+answer.goal,14);
+                    message.setText("");message.setHint("例如，改成每天两条");
+                    examples.removeAllViews();container=examples;
+                    action("下一步 · 确认来源与规则",a->configure(answer));
+                    scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+                });
+            });task.start();
+        });
+        button("手动设置",false,v->settings());
+    }
+    void settings(){configure(null);}
+    void configure(PreferencesPlan draft){
+        boolean first=get("sources").isEmpty();
+        reset(first?-2:1);hero("我的关注",draft==null?"来源与阅读偏好":"02   /   确认后才会保存");
+        if(draft==null)action("和助手聊聊关注需求",v->chat());
+        Set<String> urls=Sources.split(get("sources"));
+        if(first&&draft!=null)for(int i:draft.recommend())urls.add(Sources.urls[i]);
+        card();label("信息来源",20);
+        label("最多 8 个。仅添加可信公开地址。"+(first&&draft!=null?"已为你预选，可随时删除。":""),14);
+        LinearLayout list=column();container.addView(list);
+        renderSources(list,urls);
+        action("＋  添加网站或订阅",v->addSource(list,urls));
+        button("浏览精选目录",false,v->catalog(list,urls));
+        card();label("阅读偏好",20);
+        PreferencesPlan plan=draft==null?current():draft;
+        EditText mins=edit("每日分钟数 · 1–15","unused",""+plan.minutes);
+        EditText count=edit("最多条数 · 1–10","unused",""+plan.count);
+        mins.setInputType(2);count.setInputType(2);
+        EditText terms=edit("关注词 · 任一命中，留空不限","unused",plan.terms);
+        EditText blocked=edit("屏蔽词 · 逗号分隔","unused",plan.blocked);
+        EditText goal=edit("阅读目标 · 供模型排序","unused",plan.goal);
+        container=page;
+        label("已有简报会保留，新规则从下次生成起生效。",14);
+        action(first?"保存并前往今日":"保存关注",v->{
+            if(urls.isEmpty()||urls.size()>8){toast("请选择 1–8 个来源");return;}
+            try{
+                PreferencesPlan result=new PreferencesPlan(goal.getText().toString().trim(),terms.getText().toString().trim(),
+                    blocked.getText().toString().trim(),Integer.parseInt(mins.getText().toString()),Integer.parseInt(count.getText().toString()));
+                p.edit().putString("sources",TextUtils.join("\n",urls)).putString("goal",result.goal)
+                    .putString("terms",result.terms).putString("blocked",result.blocked).putInt("limit",result.count)
+                    .putString("mins",""+result.minutes).apply();toast("关注已保存");home();
+            }catch(Exception e){toast("请检查分钟数、条数，或缩短关键词和目标");}
+        });
+        button("取消",false,v->{if(first)intro();else home();});
+    }
+    void renderSources(LinearLayout list,Set<String> urls){
+        LinearLayout before=container;container=list;list.removeAllViews();
+        label("已选 "+urls.size()+" / 8   ·   点来源检查或移除",14);
+        for(String url:urls)button(Sources.name(url),false,v->new AlertDialog.Builder(this)
+            .setTitle(Sources.name(url)).setMessage(url).setPositiveButton("检查更新内容",(d,i)->probe(url,list,urls))
+            .setNegativeButton("移除",(d,i)->{urls.remove(url);renderSources(list,urls);})
+            .setNeutralButton("取消",null).show());
+        container=before;
+    }
+    void catalog(LinearLayout list,Set<String> urls){
+        Set<String> copy=new LinkedHashSet<>(urls);
+        boolean[] checked=new boolean[Sources.names.length];
+        for(int i=0;i<checked.length;i++)checked[i]=copy.contains(Sources.urls[i]);
+        new AlertDialog.Builder(this).setTitle("精选来源").setMultiChoiceItems(Sources.names,checked,(d,i,on)->{
+            if(on)copy.add(Sources.urls[i]);else copy.remove(Sources.urls[i]);
+        }).setPositiveButton("应用选择",(d,i)->{
+            if(copy.size()>8){toast("最多 8 个来源");return;}
+            urls.clear();urls.addAll(copy);renderSources(list,urls);
+        }).setNegativeButton("取消",null).show();
+    }
+    void addSource(LinearLayout list,Set<String> urls){
+        EditText input=new EditText(this);input.setHint("例如 github.com/RSSNext/Folo");
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("添加信息源")
+            .setMessage("粘贴 RSS、Atom、网站首页或 GitHub 作者/仓库。网站需公开声明订阅链接。")
+            .setView(input).setPositiveButton("检测并预览",null).setNegativeButton("取消",null).show();
+        dialog.getButton(-1).setOnClickListener(v->{
+            try{
+                String url=Sources.normalize(input.getText().toString());
+                if(urls.contains(url)){input.setError("已经添加");return;}
+                dialog.dismiss();probe(url,list,urls);
+            }catch(Exception e){input.setError("请输入 HTTPS 网址或作者/仓库");}
+        });
+    }
+    void probe(String url,LinearLayout list,Set<String> urls){
+        AlertDialog wait=new AlertDialog.Builder(this).setTitle("正在检测订阅…").setMessage(url).setNegativeButton("取消",null).show();
+        new Thread(()->{
+            List<Item> items=new ArrayList<>();Set<String> links=new LinkedHashSet<>();
+            try{
+                byte[] data=Daily.download(url,true);
+                String html=new String(data,"UTF-8");
+                if(!html.contains("<!DOCTYPE"))try{items.addAll(parse(new ByteArrayInputStream(data)));}catch(Exception ignored){}
+                if(items.isEmpty())links.addAll(Sources.discover(url,html));
+            }catch(Exception ignored){}
+            runOnUiThread(()->{
+                if(!wait.isShowing()||isDestroyed()||isFinishing())return;
+                wait.dismiss();if(!list.isAttachedToWindow())return;
+                if(items.isEmpty()){
+                    if(links.isEmpty()){toast("未找到可读内容，请检查网络或粘贴直达订阅地址");return;}
+                    String[] options=links.toArray(new String[0]);
+                    new AlertDialog.Builder(this).setTitle("发现订阅 · 确认地址后检测").setItems(options,(d,i)->probe(options[i],list,urls)).show();return;
+                }
+                StringBuilder preview=new StringBuilder(url);
+                for(int i=0;i<Math.min(3,items.size());i++)preview.append("\n\n•  ").append(Agent.clip(items.get(i).title,95));
+                AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("可读取 "+items.size()+" 条内容").setMessage(preview).setNegativeButton("关闭",null);
+                if(!urls.contains(url))b.setPositiveButton("加入列表",(d,i)->{
+                    if(urls.size()>=8){toast("最多 8 个来源");return;}
+                    urls.add(url);renderSources(list,urls);toast("已加入，请保存关注");
+                });
+                b.show();
+            });
+        }).start();
     }
     void profile(){
-        reset(2);hero("个人空间","资料只保存在本机");
+        reset(2);hero("个人空间","昵称与阅读偏好");
         card();EditText name=edit("昵称","name","");name.setHint("如何称呼你？");
         EditText goal=edit("阅读目标","goal","");goal.setHint("例如，跟进独立开发工具");
         name.setSingleLine();goal.setSingleLine();
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
-        goal.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});
-        label("目标会显示在首页，筛选规则在「关注」里设置。",14);
+        goal.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});
+        label("目标会显示在首页。开启模型后，目标也将发送给所选服务。",14);
         action("保存个人资料",v->{p.edit().putString("name",name.getText().toString().trim())
             .putString("goal",goal.getText().toString().trim()).apply();toast("已保存");home();});
         card();label("Enough   /   "+version,17);
@@ -203,41 +358,6 @@ public class Main extends Activity {
             }
         }).start();
     }
-    void settings(){
-        boolean first=get("sources").isEmpty();
-        reset(first?-2:1);hero("我的关注","订阅来源与阅读偏好");
-        card();EditText mins=edit("每日预算   /   1–15 分钟","mins","3");
-        mins.setInputType(2);
-        EditText terms=edit("关注词   ·   匹配任一，留空不限","terms","");
-        terms.setHint("Android，AI，设计");
-        EditText blocked=edit("屏蔽词   ·   用逗号分隔","blocked","");
-        blocked.setHint("广告，促销");
-        card();EditText sources=edit("HTTPS 订阅   ·   每行一个，最多 8 个","sources",DEFAULTS);
-        sources.setMinLines(3);sources.setGravity(Gravity.TOP);
-        action("从精选订阅中选择",v->catalog(sources));
-        button("＋  添加订阅",false,v->{
-            EditText url=new EditText(this);url.setHint("HTTPS 地址或 GitHub 作者/仓库");
-            new AlertDialog.Builder(this).setTitle("添加 RSS 或 GitHub 项目").setView(url)
-            .setPositiveButton("加入列表",(d,i)->{
-                String s=url.getText().toString().trim();
-                if(s.matches("[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+"))s="https://github.com/"+s+"/releases.atom";
-                if(!secure(s)){toast("地址格式不正确");return;}
-                sources.setText((sources.getText().toString().trim()+"\n"+s).trim());
-            }).setNegativeButton("取消",null).show();
-        });
-        container=page;label("只添加可信公开源。当天已有简报时，修改将在下一份简报生效。",14);
-        action("保存关注",v->{
-            String urls=sources.getText().toString().trim();
-            String[] lines=urls.split("\n");
-            if(lines.length>8){toast("最多 8 个源");return;}
-            for(String line:lines)if(!secure(line.trim())){toast("请检查 HTTPS 地址及空行");return;}
-            String m=mins.getText().toString();
-            if(!m.matches("[1-9]|1[0-5]")){toast("请输入 1 到 15");return;}
-            p.edit().putString("sources",urls).putString("terms",terms.getText().toString())
-             .putString("blocked",blocked.getText().toString()).putString("mins",m).apply();home();
-        });
-        action("取消",v->{if(first)intro();else home();});
-    }
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     Set<String> seen(){return new HashSet<>(p.getStringSet("seen",Collections.emptySet()));}
     void home(){
@@ -248,11 +368,11 @@ public class Main extends Activity {
         if(busy){page.addView(new ProgressBar(this));label("正在整理你的订阅…",17);return;}
         if(!today().equals(get("date"))){
             card();label("今天想读点什么？",21);
-            label(get("sources").split("\n").length+" 个订阅源   ·   "+get("mins")+" 分钟   ·   最多 10 条",15);
+            label(get("sources").split("\n").length+" 个订阅源   ·   "+get("mins")+" 分钟   ·   最多 "+p.getInt("limit",10)+" 条",15);
             label((get("secret").isEmpty()?"本地摘录":"AI 中文摘要")+"  ·  "+(p.getBoolean("auto",false)?"每日自动整理":"手动生成"),16);
-            label("生成后今日清单固定。可在「我的」配置简报助手。",14);
+            label("可在「我的」配置简报助手，启用模型与自动整理。",14);
             action("生成今日简报",v->fetch());
-            button("调整阅读偏好",false,v->settings());return;
+            button("和助手聊聊关注需求",false,v->chat());return;
         }
         try{
             JSONArray rows=new JSONArray(get("rows"));
@@ -293,31 +413,26 @@ public class Main extends Activity {
             }
             if(left==0){card();label("今天就读到这里。",22);label("已读完 "+rows.length()+" 条简报，明天见。",16);}
         }catch(JSONException e){label("简报读取失败",16);}
+        container=page;
+        button("按新规则重新生成",false,v->new AlertDialog.Builder(this).setTitle("替换今天的简报？")
+            .setMessage("保留已读记录，按最新规则重新选择未读内容。开启 AI 时可能再次计费。")
+            .setPositiveButton("重新生成",(d,i)->fetch(true)).setNegativeButton("取消",null).show());
     }
-    void fetch(){
+    void fetch(){fetch(false);}
+    void fetch(boolean replace){
+        String previous=get("editionId");
         if(busy)return;
         busy=true;home();
         new Thread(()->{
-            String result=Daily.make(p,false);
+            String result=Daily.make(p,false,replace);
             runOnUiThread(()->{
                 busy=false;if(isDestroyed()||isFinishing())return;
                 if(tab!=0){toast(today().equals(get("date"))?"简报已生成":"暂无内容");return;}
                 home();
+                if(replace&&get("editionId").equals(previous))toast("未生成新内容，已保留原简报");
                 if(!today().equals(get("date"))){container=page;label(result+"\n暂无匹配内容，可调整关注或重试。",16);}
             });
         }).start();
-    }
-    void catalog(EditText input){
-        String[] names={"少数派   /   效率与生活","IT之家   /   科技快讯","Science   /   科学新闻","Ars Technica   /   深度科技","Google   /   官方博客","Folo   /   版本更新","Read You   /   版本更新"};
-        String[] urls={"https://sspai.com/feed","https://www.ithome.com/rss/","https://www.science.org/rss/news_current.xml","https://feeds.arstechnica.com/arstechnica/index","https://blog.google/rss/",DEFAULTS.split("\n")[0],DEFAULTS.split("\n")[1]};
-        Set<String> selected=new LinkedHashSet<>();
-        for(String s:input.getText().toString().split("\n"))if(!s.trim().isEmpty())selected.add(s.trim());
-        boolean[] checks=new boolean[names.length];
-        for(int i=0;i<names.length;i++)checks[i]=selected.contains(urls[i]);
-        new AlertDialog.Builder(this).setTitle("精选订阅 · 多选")
-            .setMultiChoiceItems(names,checks,(dialog,i,on)->{if(on)selected.add(urls[i]);else selected.remove(urls[i]);})
-            .setPositiveButton("应用选择",(d,i)->{input.setText(TextUtils.join("\n",selected));toast("请点保存关注");})
-            .setNegativeButton("取消",null).show();
     }
     void aiSettings(){
         reset(2);assistant=true;hero("简报助手","先筛选，再合并，最后摘要");
@@ -328,20 +443,51 @@ public class Main extends Activity {
             if(Daily.schedule(this,!auto)){p.edit().putBoolean("auto",!auto).apply();aiSettings();}
             else toast("系统未能安排任务，请手动生成");
         });
-        card();label(get("secret").isEmpty()?"AI 摘要 · 未开启":"AI 摘要 · 已开启",20);
-        label("启用后将阅读目标及最多 12 条标题、摘录发送给 OpenAI GPT-4.1 mini，用于排序、事件合并和中文摘要。请勿使用私人订阅。API 按用量收费，密钥在手机加密保存。",15);
-        EditText token=edit("OpenAI API Key","unused","");
+        card();label(get("secret").isEmpty()?"AI · 未开启":"当前使用 "+Agent.names[p.getInt("provider",0)],18);
+        label("测试会向所选服务发送一次简短请求。启用后，助手发送输入和规则，简报发送阅读目标和最多 12 条标题、日期及摘录。可能计费，勿输入隐私数据。更换服务需要新密钥。",14);
+        Spinner providers=new Spinner(this);
+        providers.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,Agent.names));
+        providers.setSelection(p.getInt("provider",0));container.addView(providers,-1,dp(56));
+        TextView hint=label("通义千问 · 北京工作空间 ID",14);
+        EditText workspace=new EditText(this);workspace.setText(get("workspace"));container.addView(workspace);
+        EditText token=edit("服务商 API Key","unused","");
         token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        token.setHint("sk-…");token.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        action("同意并启用 AI",v->{
-            String key=token.getText().toString().trim();
-            if(!key.matches("sk-[A-Za-z0-9_-]{12,}")){toast("请检查 API Key");return;}
-            try{
-                p.edit().putString("secret",Vault.lock(key)).apply();
-                token.setText("");toast("下一份简报生效");aiSettings();
-            }catch(Exception e){toast("本机加密失败，未保存");}
+        token.setHint("请输入所选服务的密钥");token.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        providers.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            int last=p.getInt("provider",0);
+            public void onItemSelected(AdapterView<?> a,View v,int i,long id){
+                if(last!=i)token.setText("");last=i;
+                hint.setVisibility(i==2?View.VISIBLE:View.GONE);workspace.setVisibility(hint.getVisibility());
+            }
+            public void onNothingSelected(AdapterView<?> a){}
         });
-        if(!get("secret").isEmpty())button("停用并移除密钥",false,v->{p.edit().remove("secret").apply();aiSettings();});
+        action("同意并测试连接",v->{
+            int id=providers.getSelectedItemPosition();
+            String space=id==2?workspace.getText().toString().trim():"";
+            String key=token.getText().toString().trim();
+            if(!key.matches("[!-~]{12,512}")){toast("请输入有效的 API Key");return;}
+            try{Agent.endpoint(id,space);}catch(Exception e){toast("请核对工作空间 ID");return;}
+            AlertDialog wait=new AlertDialog.Builder(this).setTitle("正在测试 "+Agent.names[id]).setNegativeButton("取消",null).show();
+            new Thread(()->{
+                String encrypted=null;
+                try{
+                    JSONObject result=Agent.content(Agent.call(Agent.prompt("Return only JSON: {\"ok\":true}","test"),id,space,key));
+                    if(result.getBoolean("ok"))encrypted=Vault.lock(key);
+                }catch(Exception ignored){}
+                String saved=encrypted;
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()||!wait.isShowing())return;
+                    wait.dismiss();if(!token.isAttachedToWindow())return;
+                    if(saved==null){toast("测试失败，原配置保留。请检查网络、密钥、额度和加密支持");return;}
+                    new AlertDialog.Builder(this).setTitle("连接成功").setMessage("使用 "+Agent.names[id]+" 整理简报和理解对话？")
+                        .setPositiveButton("启用",(d,i)->{
+                            p.edit().putInt("provider",id).putString("workspace",space).putString("secret",saved).apply();
+                            token.setText("");toast("已启用");aiSettings();
+                        }).setNegativeButton("暂不启用",null).show();
+                });
+            }).start();
+        });
+        if(!get("secret").isEmpty())button("停用并移除密钥",false,v->{p.edit().remove("secret").remove("provider").remove("workspace").apply();aiSettings();});
         container=page;button("返回个人空间",false,v->profile());
     }
     void related(JSONArray links){

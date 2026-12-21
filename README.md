@@ -2,23 +2,28 @@
 
 Android 8+ 的有限阅读器。每天一份简报，读完就停。无需注册应用账号，无广告，无自建后端，无第三方运行库。
 
-## 0.3 · 每日简报
+## 0.5 · 用一句话设置关注
 
-1. 从「关注 → 从精选订阅中选择」多选少数派、IT之家、Science、Ars Technica、Google 官方博客、Folo 或 Read You，再点「保存关注」。含自定义订阅最多 8 个。
-2. 在「我的」保存阅读目标，例如“优先关注 Android 开发工具和隐私变化”。进入「简报助手」按需启用 AI 和自动整理，两者独立，默认都关闭。
-3. 在「今日」生成简报。多条未读时可以展开速览，事件卡片保留原文和合并报道入口。已生成的简报不会被新设置覆盖。
+1. 首次启动点「用一句话开始」，升级用户从「关注 → 和助手聊聊关注需求」进入。输入“关注 AI 和开源，每天五条，三分钟，屏蔽广告”。可以接着说“改成两条”。每轮沿用上次草案，不会自动保存。
+2. 点「下一步」，核对关键词、屏蔽词、条数和时间。新用户会看到预选来源，已有用户保留原订阅。选择 1–8 个来源，保存后回到「今日」。
+3. 点「生成今日简报」。修改规则后可从简报底部手动重新生成。确认后会替换未读清单，保留已读记录，没有新结果时保留原简报。再次生成会重新计算本次预算。
 
-本地模式轮流选取各源的内容，优先近期条目和标题匹配，按链接、规范化标题和近似标题合并，展示原文摘录。未识别日期或较早的内容也可能入选。相似度是启发式判断，可能漏合并或误合并。
+默认本地解析支持“关注”“只看”“屏蔽”“清空屏蔽”“不限主题”和中文或阿拉伯数字的分钟数、条数。关注词是任一匹配的硬过滤，内容太少可留空。复杂表达建议启用模型。对话用于订阅设置，临时草案不会跨页面保存。
 
-**可选 AI** 使用自己的 OpenAI API Key，调用 GPT-4.1 mini，费用由用户承担。密钥经 Android Keystore 加密后保存在本机，调用时用于向 OpenAI 认证。每次生成最多请求一次，将阅读目标、最多 12 条候选的标题、日期和各最多 450 字符的摘录发给 OpenAI。勿输入敏感目标或私人订阅。模型按目标排序、合并多语言报道并给出中文摘要，可能出错，请核对原文。网络、额度或输出校验失败时回退本地。可在助手页停用并移除密钥。
+## 添加信息源
 
-**自动整理** 通过 Android JobScheduler 在有网络时约每小时检查本地日期，07:00 后每天尝试一次，重启后保留任务。系统省电或强制停止可能延迟或阻止运行。不会发通知。无结果可手动重试。开启两项功能后后台也会产生 API 费用。
+- 「关注 → 浏览精选目录」可选少数派、IT之家、Science、Ars Technica、Google、Folo 和 Read You。
+- 「添加网站或订阅」支持直达 HTTPS RSS/Atom、网站首页、GitHub 项目网址或 owner/repo。GitHub 项目读取 Releases，需已有发布记录。
+- 示例可粘贴 https://wordpress.org/news/feed/ 。检测后预览最多三篇标题，点「加入列表」后保存关注。点击已有来源即可检查或移除。
+- 首页仅识别包含标准 RSS/Atom link 标签的公开网页，发现新地址后需确认再访问。无声明、重定向、登录限制、拒绝访问、超出 2 MB 或非 UTF-8 时请改用直达源。不要添加含密钥或私人信息的地址。
 
-## 试用
+## 模型与隐私
 
-首次启动选择「用示例订阅开始」，或打开「自己选择订阅」，先保留两个示例 GitHub Releases 订阅，关注词留空，保存并生成简报。可替换成自己的 HTTPS RSS 或 Atom 地址。GitHub 项目使用 https://github.com/OWNER/REPO/releases.atom 格式。
+「我的 → 简报助手」选择 [OpenAI GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini)、[DeepSeek Flash](https://api-docs.deepseek.com/quick_start/pricing) 或 [通义千问 Qwen Plus](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)（北京，另需工作空间 ID）。输入对应 API Key，测试成功后确认启用。仅保留一个活跃配置，切换需重新输入密钥。旧版 OpenAI 配置默认沿用。
 
-每天首次生成非空简报后锁定当天内容。点击「读完」移除卡片，全部读完后不再补位。只打开原文不会标记已读。已读记录、订阅和简报保存在应用本地，清除应用数据可删除。订阅服务器可看到请求，打开原文会调用外部浏览器。勿填含密钥的地址。
+密钥通过 Android Keystore 加密保存在手机上。测试连接、发送对话和生成简报都可能产生费用。对话发送本轮输入和当前规则，简报发送阅读目标及最多 12 条标题、日期与短摘录，交由所选服务排序、合并事件和摘要。请勿发送敏感内容。模型可能出错，请核对原文。可以停用并移除密钥。调用失败回退到本地规则或摘录。访问订阅、原文和版本检查时对应站点可见网络请求。
+
+自动整理默认关闭，启用后每天 07:00 后由系统安排联网尝试，省电策略可能延迟。开启模型后自动整理也可能产生费用。
 
 ## 手机更新与个人设置
 
@@ -49,6 +54,7 @@ MIT License
 模型响应测试仅在开发机使用 org.json，无需真实密钥。将 Maven Central 的 org.json:json:20240303 放到 build/json.jar 后运行
 
 ```sh
-javac -encoding UTF-8 -cp build/json.jar -d build/test src/Digest.java src/Agent.java tests/AgentTest.java
+javac -encoding UTF-8 -cp build/json.jar -d build/test src/Digest.java src/Agent.java src/PreferencesPlan.java src/Sources.java tests/AgentTest.java tests/SetupTest.java
+java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.SetupTest
 java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.AgentTest
 ```
