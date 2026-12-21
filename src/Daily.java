@@ -43,6 +43,7 @@ public class Daily extends JobService {
         List<List<Item>> feeds=new ArrayList<>();
         String failures="";
         for(String line:sources.split("\n")){
+            if(p.getBoolean("paused:"+line.trim(),false))continue;
             if(Thread.currentThread().isInterrupted())return "";
             try{
                 List<Item> feed=parse(new ByteArrayInputStream(download(line.trim())));

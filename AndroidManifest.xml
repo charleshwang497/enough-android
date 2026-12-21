@@ -1,11 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.charleshwang497.enough" android:versionCode="8" android:versionName="0.8.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.charleshwang497.enough" android:versionCode="9" android:versionName="0.9.0">
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <application android:icon="@drawable/sun" android:label="Enough 知足" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
   <service android:name=".Daily" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
   <activity android:name=".Reader" android:exported="false"/>
-  <activity android:name=".Main" android:exported="true">
+  <activity android:windowSoftInputMode="adjustResize" android:name=".Main" android:exported="true">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
  </application>

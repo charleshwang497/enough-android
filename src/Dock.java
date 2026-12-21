@@ -13,7 +13,7 @@ final class Dock extends LinearLayout {
     private final Paint pill=new Paint(Paint.ANTI_ALIAS_FLAG);
     private float position;
     private ValueAnimator slide;
-    private final String[] names={"今日","我的"};
+    private final String[] names={"今日","小知","我的"};
     Dock(Main m){
         super(m);owner=m;
         setGravity(Gravity.CENTER_VERTICAL);
@@ -22,7 +22,7 @@ final class Dock extends LinearLayout {
         setPadding(m.dp(6),m.dp(6),m.dp(6),m.dp(6));
         pill.setColor(m.night?0xffc2dbff:0xffd4f2dd);
         for(int i=0;i<names.length;i++){
-            final int index=i==0?0:2;
+            final int index=i;
             View icon=new View(m){
                 final Paint line=new Paint(Paint.ANTI_ALIAS_FLAG);
                 protected void onDraw(Canvas c){
@@ -41,8 +41,8 @@ final class Dock extends LinearLayout {
             };
             LinearLayout cell=new LinearLayout(m);cell.setGravity(Gravity.CENTER);
             cell.setContentDescription(names[i]);cell.setOnClickListener(v->m.navigate(index));
-            cell.addView(icon,m.dp(22),m.dp(22));
-            TextView title=new TextView(m);title.setText(names[i]);title.setTextSize(14);
+            int size=m.dp(i==1?32:21);cell.addView(i==1?new Bird(m):icon,size,size);
+            TextView title=new TextView(m);title.setText(names[i]);title.setTextSize(14);title.setSingleLine();title.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             title.setTextColor(INK);title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setPadding(m.dp(5),0,0,0);cell.addView(title);
             cell.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -56,7 +56,7 @@ final class Dock extends LinearLayout {
         canvas.drawRoundRect(x,inset,x+w,getHeight()-inset,owner.dp(28),owner.dp(28),pill);
     }
     void select(int page,boolean animate){
-        int index=page==2?1:page;
+        int index=page;
         if(slide!=null)slide.cancel();
         setVisibility(index<0?GONE:VISIBLE);
         if(index<0)return;
@@ -66,7 +66,7 @@ final class Dock extends LinearLayout {
             ((TextView)cell.getChildAt(1)).setTextColor(i==index?INK:0xffc2d6ce);
         }
         if(!animate){position=index;invalidate();return;}
-        slide=ValueAnimator.ofFloat(position,index);slide.setDuration(260);
+        slide=ValueAnimator.ofFloat(position,index);slide.setDuration(245);
         slide.setInterpolator(new PathInterpolator(.2f,0,.15f,1));
         slide.addUpdateListener(a->{position=(Float)a.getAnimatedValue();invalidate();});
         slide.start();

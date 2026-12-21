@@ -44,13 +44,13 @@ public class Main extends Activity {
         catch(Exception e){throw new IllegalStateException(e);}
         getWindow().setStatusBarColor(PAPER);getWindow().setNavigationBarColor(PAPER);
         getWindow().getDecorView().setSystemUiVisibility(night?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        LinearLayout root=column();root.setBackgroundColor(PAPER);
+        root=column();root.setBackgroundColor(PAPER);
         stage=new FrameLayout(this);
         root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         nav=new Dock(this);
         LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,-2);
         bar.setMargins(dp(18),dp(8),dp(18),dp(12));root.addView(nav,bar);setContentView(root);
-        if(get("sources").isEmpty())intro();else if(state!=null&&state.getBoolean("systemPage"))systemSettings();else if(state!=null&&state.getInt("page")==2)profile();else home();
+        if(!p.contains("sources"))intro();else if(state!=null&&state.getBoolean("systemPage"))systemSettings();else if(state!=null&&state.getInt("page")==2)profile();else home();
     }
     void appearance(){
         int selected=p.getInt("appearance",0);
@@ -84,10 +84,10 @@ public class Main extends Activity {
                 .setInterpolator(new android.view.animation.PathInterpolator(.18f,0,.2f,1)).start();
         }
     }
-    void sourcesSheet(List<Discovery.Hit> found,PreferencesPlan plan){
+    void sourcesSheet(List<Discovery.Hit> found){
         LinearLayout previous=container,body=column();container=body;
         label("已验证 "+found.size()+" 个来源",22);
-        label("订阅时同时保存当前规则。",14);
+        label("只添加所选来源，保留现有阅读偏好。",14);
         for(Discovery.Hit hit:found){
             LinearLayout tile=column();tile.setPadding(dp(14),dp(12),dp(14),dp(14));tile.setBackground(round(soft,18));
             LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(-1,-2);layout.topMargin=dp(10);
@@ -102,9 +102,8 @@ public class Main extends Activity {
                 Set<String> selected=Sources.split(get("sources"));
                 if(selected.size()>=8){toast("最多可订阅 8 个来源");return;}
                 selected.add(hit.url);
-                p.edit().putString("sources",TextUtils.join("\n",selected)).putString("terms",plan.terms)
-                    .putString("blocked",plan.blocked).putString("goal",plan.goal).putString("mins",""+plan.minutes)
-                    .putInt("limit",plan.count).putString("source:"+hit.url,hit.name).apply();
+                p.edit().putString("sources",TextUtils.join("\n",selected)).remove("paused:"+hit.url)
+                    .putString("source:"+hit.url,hit.name).apply();
                 ((TextView)v).setText("✓  已订阅");v.setEnabled(false);toast("已保存，可继续选择");
             });
         }
@@ -146,7 +145,7 @@ public class Main extends Activity {
             JSONArray row=rows.getJSONArray(i);
             if(history.contains(row.getString(1))||history.contains(row.getString(2)))done++;
         }
-        label("今日已读   "+done+" / "+rows.length()+"      ·      "+get("mins")+" 分钟预算",15);
+        label("今日已读   "+done+" / "+rows.length()+"      ·      "+p.getString("mins","3")+" 分钟预算",15);
         ProgressBar track=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         track.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
         track.setMax(rows.length());track.setProgress(done);
@@ -159,7 +158,7 @@ public class Main extends Activity {
             label("今天的内容有帮助吗？",15);
             for(String reply:new String[]{"有帮助","希望少读一些"})button(reply,false,v->{
                 p.edit().putString("feedbackDay",today()).putString("feedback",reply).apply();
-                if(reply.equals("希望少读一些"))settings();else home();
+                if(reply.equals("希望少读一些"))configure(current());else home();
             });
         }else label("本机反馈   ·   "+get("feedback"),14);
         action("结束阅读",v->finish());
@@ -263,19 +262,21 @@ public class Main extends Activity {
         else toast("无法打开该链接");
     }
     void navigate(int index){
+        if(index==1&&chatting){bottom();return;}
         if(index==tab&&!assistant&&!chatting&&!following&&!systemPage){
             if(android.animation.ValueAnimator.areAnimatorsEnabled())scroll.smoothScrollTo(0,0);
             else scroll.scrollTo(0,0);
             return;
         }
-        if(index==0)home();else profile();
+        if(index==0)home();else if(index==1)chat();else profile();
     }
     void reset(int index){reset(index,false);}
     void reset(int index,boolean child){
+        if(composer!=null){root.removeView(composer);composer=null;}
         if(lookup!=null)lookup.interrupt();
         lookup=null;
         if(snack!=null){stage.removeView(snack);snack=null;}
-        boolean nested=assistant||chatting||following||systemPage;
+        boolean nested=assistant||following||systemPage;
         following=false;systemPage=false;
         int prev=tab;
         boolean motion=prev>=0&&(prev!=index||nested||child)&&index>=0&&android.animation.ValueAnimator.areAnimatorsEnabled();
@@ -326,7 +327,7 @@ public class Main extends Activity {
         container=page;
     }
     public void onBackPressed(){
-        if(assistant||following||systemPage){profile();return;} if(chatting&&tab==2){settings();return;} if(tab==-2){intro();return;} if(tab>0||tab<0&&!get("sources").isEmpty())home();else super.onBackPressed();
+        if(assistant||following||systemPage){profile();return;} if(chatting){home();return;} if(tab==-2){intro();return;} if(tab>0||tab<0&&!get("sources").isEmpty())home();else super.onBackPressed();
     }
     TextView label(String s,int size){
         TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setLineSpacing(dp(size==16?6:3),1);
@@ -370,7 +371,7 @@ public class Main extends Activity {
         label("02    选来源，确认规则",19);
         label("助手会联网检查来源。先看文章样例，再一键订阅。",15);
         label("03    获取今日简报",19);
-        label("默认本地整理。需要中文摘要或每天自动生成？在「我的 → 简报助手」开启。",15);
+        label("默认本地整理。需要中文摘要或每天自动生成？在「我的 → 小知与自动整理」开启。",15);
         container=page;
         action("用一句话开始",v->chat());
         button("直接选择来源",false,v->settings());
@@ -380,7 +381,7 @@ public class Main extends Activity {
         return new PreferencesPlan(get("goal"),Agent.clip(get("terms"),240),Agent.clip(get("blocked"),240),Integer.parseInt(p.getString("mins","3")),p.getInt("limit",10));
     }
     Thread lookup;
-    void recommendations(LinearLayout results,List<String> topics,PreferencesPlan plan){
+    void recommendations(LinearLayout results,List<String> topics){
         if(lookup!=null)lookup.interrupt();
         if(topics.isEmpty()){
             label("没有新主题。发送「关注机器人」即可联网找源。",14);return;
@@ -394,105 +395,182 @@ public class Main extends Activity {
                 if(originPage!=page||isDestroyed()||isFinishing()||!status.isAttachedToWindow())return;
                 LinearLayout original=container;container=results;
                 status.setText(found.isEmpty()?"未发现新的可用来源。可能已订阅或网络受限，试试更短的主题。":
-                    "已验证 "+found.size()+" 个新来源 · 点击订阅会同时保存上方规则");
+                    "已验证 "+found.size()+" 个可用来源，挑选想保留的订阅");
                 if(found.isEmpty())button("重新搜索",false,v->{
                     results.removeAllViews();LinearLayout prior=container;container=results;
-                    recommendations(results,topics,plan);container=prior;
+                    recommendations(results,topics);container=prior;
                 });
                 if(!found.isEmpty()){
-                    action("查看 "+found.size()+" 个推荐来源 ↑",v->sourcesSheet(found,plan));
-                    if(hasWindowFocus()&&!(getCurrentFocus() instanceof EditText))sourcesSheet(found,plan);
+                    cachedHits=found;foundButton(results,found);
+                    if(hasWindowFocus()&&!(getCurrentFocus() instanceof EditText))sourcesSheet(found);
                 }
                 if(!found.isEmpty())button("前往今日简报",false,v->{if(get("sources").isEmpty())toast("请先订阅一个来源");else home();});
-                container=original;
+                container=original;bottom();
             });
         });
         lookup.start();
     }
-    void chat(){
-        reset(get("sources").isEmpty()?-2:2,true);
-        chatting=true;hero("关注助手","01   /   说出你的需求");
-        PreferencesPlan[] draft={current()};
-        List<String> lastTopics=new ArrayList<>();
-        card();label("想把时间留给什么？",20);
-        label(get("secret").isEmpty()?"本地识别 · 试试「关注」「只看」「屏蔽」「每天几条」「几分钟」。复杂需求可在我的 → 简报助手开启模型。":"将发送本次输入和当前规则给 "+Agent.names[p.getInt("provider",0)]+"，按用量计费。",14);
-        label("发送后自动提取最多两个主题，向 Feedly 和 Google 新闻搜索并连接候选网站验证。请勿输入隐私信息。",14);
-        EditText message=edit("可点示例填入，也可以自己写","unused","");
-        message.setMinLines(2);message.setHint("关注 AI 和开源，每天五条，三分钟");
-        message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(320)});
-        chips(message,true);
-        TextView send=label("发送并联网找源 ↑",17);
-        send.setBackground(round(accent,20));send.setTextColor(PAPER);send.setGravity(Gravity.CENTER);send.setMinHeight(dp(50));
-        LinearLayout chatPage=page;
-        LinearLayout thread=column();container.addView(thread,0);
-        LinearLayout examples=column();container.addView(examples);container=examples;
-        for(String example:new String[]{"关注 AI 和开源，每天五条，三分钟","只看科学和太空，屏蔽广告","关注效率和设计，每天两分钟"})
-            button(example,false,v->{message.setText(example);message.setSelection(example.length());});
-        send.setOnClickListener(v->{
-            String text=message.getText().toString().trim();
-            if(text.isEmpty()){toast("先写下关注需求");return;}
-            ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(message.getWindowToken(),0);
-            if(lookup!=null)lookup.interrupt();
-            message.clearFocus();examples.removeAllViews();send.setEnabled(false);send.setText("正在整理…");message.setEnabled(false);
-            Thread task=new Thread(()->{
-                PreferencesPlan next=null;
-                String mode="本地识别";
-                Map<String,?> config=p.getAll();
-                String secret=(String)config.get("secret");
-                if(secret!=null&&!secret.isEmpty())try{
-                    int provider=config.containsKey("provider")?(Integer)config.get("provider"):0;
-                    next=Agent.plan(draft[0],text,provider,(String)config.get("workspace"),Vault.unlock(secret));
-                    mode=Agent.names[provider];
-                }catch(Exception e){mode="模型请求失败 · 本地识别";}
-                if(next==null)try{
-                    next=draft[0].local(text);
-                    List<String> plain=Discovery.topics(text,next.terms,draft[0].terms);
-                    if(!plain.isEmpty()&&next.terms.equals(draft[0].terms)&&!text.contains("屏蔽")&&!text.contains("清空"))
-                        next=next.local("关注"+TextUtils.join("、",plain));
-                }catch(Exception ignored){}
-                PreferencesPlan answer=next;String caption=mode;
-                runOnUiThread(()->{
-                    if(chatPage!=page||isDestroyed()||isFinishing()||!send.isAttachedToWindow())return;
-                    send.setEnabled(true);send.setText("继续调整 ↑");message.setEnabled(true);
-                    if(answer==null){toast("请缩短描述或手动设置");return;}
-                    PreferencesPlan old=draft[0];
-                    boolean unchanged=old.terms.equals(answer.terms)&&old.goal.equals(answer.goal)&&old.blocked.equals(answer.blocked)&&old.minutes==answer.minutes&&old.count==answer.count;
-                    draft[0]=answer;container=thread;
-                    TextView bubble=label(text,16);bubble.setGravity(Gravity.END);
-                    bubble.setBackground(round(accent,18));bubble.setTextColor(PAPER);
-                    bubble.setPadding(dp(16),dp(12),dp(16),dp(12));
-                    LinearLayout.LayoutParams msg=new LinearLayout.LayoutParams(-2,-2);msg.gravity=Gravity.END;
-                    msg.setMargins(dp(26),dp(12),0,dp(8));bubble.setLayoutParams(msg);
-                    label(caption,13);
-                    if(unchanged)label("保留当前规则。",15);
-                    label("每天最多 "+answer.count+" 条 · "+answer.minutes+" 分钟\n关注   "+(answer.terms.isEmpty()?"不限":answer.terms)+"\n屏蔽   "+(answer.blocked.isEmpty()?"无":answer.blocked),17);
-                    if(!answer.goal.isEmpty())label("目标   "+answer.goal,14);
-                    message.setText("");message.setHint("例如，改成每天两条");
-                    examples.removeAllViews();container=examples;
-                    LinearLayout results=column();examples.addView(results);container=results;
-                    List<String> fresh=Discovery.topics(text,answer.terms,old.terms);
-                    if(!fresh.isEmpty()||!old.terms.equals(answer.terms)){lastTopics.clear();lastTopics.addAll(fresh);}
-                    recommendations(results,new ArrayList<>(lastTopics),answer);
-                    container=examples;
-                    button("手动确认来源与规则",false,a->configure(answer));
-                    scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
-                });
-            });task.start();
-        });
-        button("手动设置",false,v->settings());
+    LinearLayout root,composer;
+    final List<String> dialogue=new ArrayList<>();
+    String pendingText="",lastSearch="";
+    PreferencesPlan pendingPlan;
+    List<Discovery.Hit> cachedHits;
+    void bottom(){
+        ScrollView target=scroll;
+        target.post(()->target.scrollTo(0,target.getChildAt(0).getHeight()));
     }
-    void settings(){configure(null);}
+    void say(boolean user,String text){
+        dialogue.add((user?"U":"Z")+text);
+        if(dialogue.size()>16)dialogue.remove(0);
+        bubble(user,text);bottom();
+    }
+    void bubble(boolean user,String text){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.TOP|(user?Gravity.END:Gravity.START));
+        row.setPadding(user?dp(35):0,dp(6),user?0:dp(8),dp(6));page.addView(row);
+        if(!user)row.addView(new Bird(this),dp(34),dp(34));
+        TextView t=new TextView(this);t.setText(text);t.setTextSize(16);t.setLineSpacing(dp(4),1);
+        t.setTextColor(user?PAPER:INK);t.setTextIsSelectable(true);t.setBackground(round(user?accent:cardColor,18));
+        t.setPadding(dp(15),dp(11),dp(15),dp(11));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=dp(6);row.addView(t,lp);
+    }
+    void chat(){
+        reset(1);chatting=true;
+        LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);page.addView(heading);
+        heading.addView(new Bird(this),dp(52),dp(52));container=heading;
+        TextView title=label("  小知",24);title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        TextView clear=option("新对话");heading.addView(clear);
+        clear.setOnClickListener(v->{dialogue.clear();pendingText="";lastSearch="";pendingPlan=null;cachedHits=null;chat();});
+        container=page;
+        if(dialogue.isEmpty()){
+            bubble(false,"我是小知。告诉我最近想读什么，我会帮你挑来源。也可以让我看看订阅，或把每天的简报调短一点。");
+        }else for(String line:dialogue)bubble(line.startsWith("U"),line.substring(1));
+        LinearLayout actions=column();page.addView(actions);
+        composer=column();composer.setPadding(dp(16),dp(4),dp(16),0);
+        root.addView(composer,root.indexOfChild(nav));
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);composer.addView(bar);
+        EditText input=new EditText(this);input.setTextSize(16);input.setTextColor(INK);input.setHintTextColor(MUTED);
+        input.setHint("和小知说说…");input.setMaxLines(3);input.setBackground(round(cardColor,18));
+        input.setPadding(dp(12),dp(9),dp(12),dp(9));input.setMinHeight(dp(48));input.setText(pendingText);
+        input.setSelection(input.length());input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(320)});
+        bar.addView(input,new LinearLayout.LayoutParams(0,-2,1));
+        TextView send=option("发送");paintChoice(send,true);bar.addView(send,dp(64),-2);
+        input.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int i,int n,int k){}
+            public void onTextChanged(CharSequence s,int i,int n,int k){pendingText=s.toString();}
+            public void afterTextChanged(Editable s){}
+        });
+        LinearLayout session=page;
+        if(dialogue.isEmpty()){
+            container=actions;
+            button("找源   ·   帮我找 AI 编程的博客",false,v->{input.setText("帮我找 AI 编程的博客");input.setSelection(input.length());});
+            button("查看我的订阅",false,v->{input.setText("我的订阅");send.performClick();});
+            button("调整   ·   每天三条，两分钟",false,v->{input.setText("每天三条，两分钟");send.performClick();});
+            container=page;
+        }else{
+            if(pendingPlan!=null)planButton(actions,pendingPlan);
+            if(cachedHits!=null&&!cachedHits.isEmpty())foundButton(actions,cachedHits);
+        }
+        label((get("secret").isEmpty()?"本地指令模式 · 在「我的 → 小知与自动整理」开启模型对话。":"对话和近期上下文会发给 "+Agent.names[p.getInt("provider",0)]+"，可能计费。")+"找源会向 Feedly、Google 新闻发送主题并访问候选网站。",13);
+        page.removeView(actions);page.addView(actions);
+        if(!dialogue.isEmpty())bottom();
+        send.setOnClickListener(v->{
+            String text=input.getText().toString().trim();if(text.isEmpty())return;
+            ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(),0);
+            input.clearFocus();input.setText("");actions.removeAllViews();page.removeView(actions);
+            if(lookup!=null)lookup.interrupt();lookup=null;
+            String history=TextUtils.join("\n",dialogue);
+            say(true,text);container=page;cachedHits=null;
+            Zhi.Intent intent=Zhi.intent(text);
+            if(localAction(intent,text,actions)){page.addView(actions);bottom();return;}
+            PreferencesPlan base=pendingPlan==null?current():pendingPlan;
+            Map<String,?> config=p.getAll();String secret=(String)config.get("secret");
+            String previousQuery=lastSearch;
+            send.setEnabled(false);send.setText("…");
+            TextView status=label("小知正在整理…",14);
+            new Thread(()->{
+                Zhi.Reply response=null;
+                if(secret!=null&&!secret.isEmpty())try{
+                    response=Zhi.answer(text,history,base,config.containsKey("provider")?(Integer)config.get("provider"):0,(String)config.get("workspace"),Vault.unlock(secret));
+                }catch(Exception ignored){}
+                if(response==null)response=Zhi.offline(text,base,previousQuery,secret!=null&&!secret.isEmpty());
+                Zhi.Reply result=response;
+                runOnUiThread(()->{
+                    if(page!=session||isFinishing()||isDestroyed())return;
+                    page.removeView(status);send.setEnabled(true);send.setText("发送");
+                    say(false,result.words);page.addView(actions);
+                    if(result.rules!=null){pendingPlan=result.rules;planButton(actions,pendingPlan);}
+                    if(!result.query.isEmpty()&&!result.query.equals("null")){
+                        lastSearch=result.query;cachedHits=null;container=actions;
+                        recommendations(actions,Discovery.topics(lastSearch,"",""));container=page;
+                    }
+                    bottom();
+                });
+            }).start();
+        });
+    }
+    void foundButton(LinearLayout actions,List<Discovery.Hit> hits){
+        LinearLayout before=container;container=actions;
+        action("挑选来源  ·  "+hits.size()+" 个已验证",v->sourcesSheet(hits));
+        button("管理订阅",false,v->settings());container=before;
+    }
+    void planButton(LinearLayout actions,PreferencesPlan plan){
+        LinearLayout before=container;container=actions;
+        label("草案   ·   每天 "+plan.count+" 条以内，"+plan.minutes+" 分钟\n关注词   "+(plan.terms.isEmpty()?"不限":plan.terms)+"\n屏蔽词   "+(plan.blocked.isEmpty()?"无":plan.blocked)+"\n阅读目标   "+(plan.goal.isEmpty()?"未设置":plan.goal),15);
+        action("应用阅读偏好",v->{
+            savePlan(plan);pendingPlan=null;v.setEnabled(false);((TextView)v).setText("已应用 ✓");toast("下次生成时生效");
+        });
+        button("微调草案",false,v->configure(plan));container=before;
+    }
+    boolean localAction(Zhi.Intent intent,String text,LinearLayout actions){
+        String known=Zhi.known(text);
+        if(known!=null){
+            Set<String> current=Sources.split(get("sources"));
+            boolean exists=current.contains(known);
+            say(false,(exists?"已在订阅中":"在精选目录找到")+"「"+sourceName(known)+"」\n"+Uri.parse(known).getHost());
+            container=actions;
+            if(!exists)action("确认订阅",v->{
+                if(current.size()>=8){toast("最多 8 个来源，请先移除一个");return;}
+                current.add(known);storeSources(current);v.setEnabled(false);
+                ((TextView)v).setText("已订阅 ✓");toast("已订阅，下次生成生效");
+            });
+            else if(paused(known))action("恢复订阅",v->{pause(known,false);v.setEnabled(false);((TextView)v).setText("已恢复");});
+            button("管理订阅",false,v->settings());container=page;return true;
+        }
+        switch(intent){
+            case HELP:say(false,"我叫小知。试试「帮我找机器人资讯」「暂停少数派」「今天还有什么」或「每天只读三条」。换来源不会改变你的阅读规则。");return true;
+            case TODAY:
+                StringBuilder outline=new StringBuilder();
+                if(today().equals(get("date")))try{
+                    JSONArray rows=new JSONArray(get("rows"));Set<String> read=seen();
+                    for(int i=0;i<rows.length();i++){
+                        JSONArray r=rows.getJSONArray(i);
+                        if(!read.contains(r.getString(1))&&!read.contains(r.getString(2)))outline.append("• ").append(r.getString(0)).append("\n");
+                    }
+                }catch(Exception ignored){}
+                say(false,outline.length()>0?"今天还没读的内容\n"+outline:(today().equals(get("date"))?"今天已经读完了。":"今天还没有简报。"));
+                container=actions;action("打开今日",v->home());container=page;return true;
+            case LIST:case PAUSE:case RESUME:case REMOVE:
+                Set<String> urls=Sources.split(get("sources"));int matches=0;
+                container=actions;
+                for(String u:urls){
+                    String name=sourceName(u);
+                    if(intent!=Zhi.Intent.LIST&&!Zhi.matches(text,name,Uri.parse(u).getHost()))continue;
+                    matches++;
+                    boolean paused=paused(u);
+                    TextView state=label(name+"  ·  "+(paused?"已暂停":"接收中"),16);
+                    if(intent==Zhi.Intent.REMOVE)button("确认移除",false,v->removeSource(u,urls,()->chat()));
+                    else if(intent==Zhi.Intent.LIST||(intent==Zhi.Intent.RESUME)==paused)
+                        button(paused?"恢复订阅":"暂停订阅",false,v->{
+                            pause(u,!paused);state.setText(name+"  ·  "+(paused?"接收中":"已暂停"));((TextView)v).setText(paused?"已恢复 ✓":"已暂停 ✓");v.setEnabled(false);
+                        });
+                }
+                container=page;say(false,matches==0?"没找到匹配的订阅。你可以告诉我想找什么。":"找到 "+matches+" 个来源。点选后才会更改。");
+                container=actions;button("打开订阅管理",false,v->settings());container=page;return true;
+            default:return false;
+        }
+    }
     void configure(PreferencesPlan draft){
-        boolean first=get("sources").isEmpty();
-        reset(first?-2:2,true);following=!first;hero("我的关注",draft==null?"来源与阅读偏好":"02   /   确认后才会保存");
-        if(draft==null)action("告诉助手想看什么 · 自动找源",v->chat());
-        Set<String> urls=Sources.split(get("sources"));
-
-        card();label("信息来源",20);
-        label("最多 8 个。仅添加可信公开地址。",14);
-        LinearLayout list=column();sourceTabs(list,urls);
-        action("＋  添加网站或订阅",v->addSource(list,urls));
-
+        reset(2,true);following=true;hero("阅读偏好","只更改筛选与阅读预算");
         card();label("阅读偏好",20);
         PreferencesPlan plan=draft==null?current():draft;
         EditText mins=edit("每日分钟数 · 1–15","unused",""+plan.minutes);
@@ -505,35 +583,100 @@ public class Main extends Activity {
         EditText goal=edit("阅读目标 · 供模型排序","unused",plan.goal);
         container=page;
         label("已有简报会保留，新规则从下次生成起生效。",14);
-        action(first?"保存并前往今日":"保存关注",v->{
-            if(urls.isEmpty()||urls.size()>8){toast("请选择 1–8 个来源");return;}
+        action("保存偏好",v->{
+
             try{
                 PreferencesPlan result=new PreferencesPlan(goal.getText().toString().trim(),terms.getText().toString().trim(),
                     blocked.getText().toString().trim(),Integer.parseInt(mins.getText().toString()),Integer.parseInt(count.getText().toString()));
-                p.edit().putString("sources",TextUtils.join("\n",urls)).putString("goal",result.goal)
-                    .putString("terms",result.terms).putString("blocked",result.blocked).putInt("limit",result.count)
-                    .putString("mins",""+result.minutes).apply();toast("关注已保存");home();
+                savePlan(result);pendingPlan=null;toast("阅读偏好已保存");settings();
             }catch(Exception e){toast("请检查分钟数、条数，或缩短关键词和目标");}
         });
-        button("取消",false,v->{if(first)intro();else profile();});
+        button("取消",false,v->settings());
+    }
+    String filter="";
+    String sourceName(String url){
+        String name=p.getString("source:"+url,Sources.name(url));
+        if(!name.equals(url))return name;
+        Uri uri=Uri.parse(url);
+        return "github.com".equals(uri.getHost())?uri.getPath().replace("/releases.atom",""):uri.getHost();
+    }
+    boolean paused(String url){return p.getBoolean("paused:"+url,false);}
+    void pause(String url,boolean stop){
+        p.edit().putBoolean("paused:"+url,stop).apply();
+        toast(stop?"已暂停，下次整理将跳过":"已恢复订阅");
+    }
+    void storeSources(Set<String> urls){
+        p.edit().putString("sources",TextUtils.join("\n",urls)).apply();
+    }
+    void removeSource(String url,Set<String> urls,Runnable refresh){
+        boolean stopped=paused(url);
+        urls.remove(url);storeSources(urls);p.edit().remove("paused:"+url).apply();refresh.run();
+        undo("已移除订阅",()->{
+            Set<String> latest=Sources.split(get("sources"));
+            if(latest.size()>=8){toast("已达上限");return;}
+            latest.add(url);urls.clear();urls.addAll(latest);storeSources(urls);
+            p.edit().putBoolean("paused:"+url,stopped).apply();refresh.run();
+        });
+    }
+    void savePlan(PreferencesPlan result){
+        p.edit().putString("goal",result.goal).putString("terms",result.terms)
+         .putString("blocked",result.blocked).putInt("limit",result.count)
+         .putString("mins",""+result.minutes).apply();
+    }
+    void settings(){
+        reset(2,true);following=true;hero("订阅管理","即时保存 · 暂停可随时恢复");
+        filter="";Set<String> urls=Sources.split(get("sources"));
+        LinearLayout list=column();card();
+        action("让小知帮我找源",v->chat());
+        LinearLayout pair=new LinearLayout(this);container.addView(pair);
+        TextView manual=option("＋ 添加网址"),prefs=option("阅读偏好");
+        manual.setOnClickListener(v->addSource(list,urls));prefs.setOnClickListener(v->configure(current()));
+        pair.addView(manual,new LinearLayout.LayoutParams(0,-2,1));pair.addView(prefs,new LinearLayout.LayoutParams(0,-2,1));
+        EditText search=edit("搜索来源","unused","");search.setHint("名称或域名");search.setSingleLine();
+        sourceTabs(list,urls);
+        search.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            public void onTextChanged(CharSequence s,int a,int b,int c){}
+            public void afterTextChanged(Editable s){filter=s.toString().trim().toLowerCase(Locale.ROOT);renderSources(list,urls);}
+        });
+        container=page;
+        button("前往今日",false,v->home());
     }
     void renderSources(LinearLayout list,Set<String> urls){
         LinearLayout before=container;container=list;list.removeAllViews();
-        int mode=(Integer)list.getTag();
-        label("已选 "+urls.size()+" / 8   ·   保存后生效",14);
-        if(mode!=0)for(String url:urls)button(p.getString("source:"+url,Sources.name(url)),false,v->new AlertDialog.Builder(this)
-            .setTitle(p.getString("source:"+url,Sources.name(url))).setMessage(url).setPositiveButton("检查更新内容",(d,i)->probe(url,list,urls))
-            .setNegativeButton("移除",(d,i)->{urls.remove(url);renderSources(list,urls);
-                undo("已移除来源",()->{if(urls.size()<8){urls.add(url);renderSources(list,urls);}else toast("已达上限");});})
-            .setNeutralButton("取消",null).show());
-        if(mode!=1)for(String url:Sources.urls)if(!urls.contains(url)){
-            button("＋  "+Sources.name(url),false,v->{
-                if(urls.size()>=8){toast("最多 8 个来源");return;}
-                urls.add(url);renderSources(list,urls);toast("已加入，请保存关注");
-            });
+        int mode=(Integer)list.getTag(),active=0;
+        for(String u:urls)if(!paused(u))active++;
+        label("已订阅 "+urls.size()+" / 8   ·   接收中 "+active+"   ·   暂停 "+(urls.size()-active),14);
+        Set<String> visible=new LinkedHashSet<>();
+        if(mode!=0)visible.addAll(urls);
+        if(mode!=1)for(String u:Sources.urls)if(!urls.contains(u))visible.add(u);
+        int count=0;
+        for(String url:visible){
+            String name=sourceName(url);
+            if(!(name+" "+url).toLowerCase(Locale.ROOT).contains(filter))continue;
+            count++;boolean selected=urls.contains(url),stop=paused(url);
+            TextView title=label(name,18);title.setOnClickListener(v->probe(url,list,urls));
+            label(Uri.parse(url).getHost()+(selected?(stop?"  ·  已暂停":"  ·  接收中"):"  ·  未订阅"),13);
+            LinearLayout row=new LinearLayout(this);list.addView(row);
+            TextView preview=option("预览");preview.setOnClickListener(v->probe(url,list,urls));
+            row.addView(preview,new LinearLayout.LayoutParams(0,-2,1));
+            if(selected){
+                TextView toggle=option(stop?"恢复":"暂停");toggle.setOnClickListener(v->{pause(url,!stop);renderSources(list,urls);});
+                row.addView(toggle,new LinearLayout.LayoutParams(0,-2,1));
+                TextView remove=option("移除");remove.setOnClickListener(v->removeSource(url,urls,()->renderSources(list,urls)));
+                row.addView(remove,new LinearLayout.LayoutParams(0,-2,1));
+            }else{
+                TextView add=option("＋ 订阅");paintChoice(add,true);
+                add.setOnClickListener(v->{
+                    if(urls.size()>=8){toast("最多 8 个来源");return;}
+                    urls.add(url);storeSources(urls);renderSources(list,urls);toast("已订阅 "+name);
+                });
+                row.addView(add,new LinearLayout.LayoutParams(0,-2,1));
+            }
+            View rule=new View(this);rule.setBackgroundColor(edge);
+            LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,1);line.setMargins(0,dp(12),0,dp(6));list.addView(rule,line);
         }
-        if(mode==0&&urls.containsAll(Arrays.asList(Sources.urls)))label("精选来源已全部加入。",15);
-        if(mode==1&&urls.isEmpty())label("点「推荐」选择来源，或添加网站。",15);
+        if(count==0)label(!filter.isEmpty()?"没有匹配结果，试试切换到「全部」。":mode==0?"推荐来源均已加入。":"还没有订阅，试试让小知找源。",15);
         container=before;
     }
     void addSource(LinearLayout list,Set<String> urls){
@@ -572,17 +715,17 @@ public class Main extends Activity {
                 AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("可读取 "+items.size()+" 条内容").setMessage(preview).setNegativeButton("关闭",null);
                 if(!urls.contains(url))b.setPositiveButton("加入列表",(d,i)->{
                     if(urls.size()>=8){toast("最多 8 个来源");return;}
-                    urls.add(url);renderSources(list,urls);toast("已加入，请保存关注");
+                    urls.add(url);storeSources(urls);renderSources(list,urls);toast("已订阅");
                 });
                 b.show();
             });
         }).start();
     }
     void profile(){
-        reset(2);hero(get("name").isEmpty()?"我的":get("name"),Sources.split(get("sources")).size()+" 个来源   ·   每日 "+get("mins")+" 分钟");
+        reset(2);hero(get("name").isEmpty()?"我的":get("name"),Sources.split(get("sources")).size()+" 个来源   ·   每日 "+p.getString("mins","3")+" 分钟");
         card();label("阅读与订阅",18);
-        action("我的关注   ›",v->settings());
-        button("简报助手   ›",false,v->aiSettings());
+        action("订阅管理   ›",v->settings());
+        button("小知与自动整理   ›",false,v->aiSettings());
         button("个人资料   ›",false,v->personal());
         button("系统设置   ›",false,v->systemSettings());
     }
@@ -648,12 +791,15 @@ public class Main extends Activity {
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     Set<String> seen(){return new HashSet<>(p.getStringSet("seen",Collections.emptySet()));}
     void home(){
-        if(get("sources").isEmpty()){intro();return;}
+        if(get("sources").isEmpty()){
+            if(!p.contains("sources")){intro();return;}
+            reset(0);hero("今天想读什么？","还没有订阅来源");action("让小知帮我找源",v->chat());button("管理订阅",false,v->settings());return;
+        }
         reset(0);renderedDay=today();renderedEdition=get("date");
         String name=get("name"),goal=get("goal");
         int hour=java.time.LocalTime.now().getHour();String greeting=hour<6?"夜深了":hour<12?"早安":hour<18?"下午好":"晚上好";
         String headline=name.isEmpty()?greeting:greeting+"，"+name;
-        String note=goal.isEmpty()?"今天留 "+get("mins")+" 分钟，读点新鲜事。":goal;
+        String note=goal.isEmpty()?"今天留 "+p.getString("mins","3")+" 分钟，读点新鲜事。":goal;
         if(today().equals(renderedEdition))try{
             JSONArray articles=new JSONArray(get("rows"));Set<String> read=seen();int remaining=0;
             for(int i=0;i<articles.length();i++){
@@ -666,11 +812,11 @@ public class Main extends Activity {
         if(busy){page.addView(new ProgressBar(this));label("正在整理你的订阅…",17);return;}
         if(!today().equals(get("date"))){
             card();label("今天想读点什么？",21);
-            label(get("sources").split("\n").length+" 个订阅源   ·   "+get("mins")+" 分钟   ·   最多 "+p.getInt("limit",10)+" 条",15);
+            label(get("sources").split("\n").length+" 个订阅源   ·   "+p.getString("mins","3")+" 分钟   ·   最多 "+p.getInt("limit",10)+" 条",15);
             label((get("secret").isEmpty()?"本地摘录":"AI 中文摘要")+"  ·  "+(p.getBoolean("auto",false)?"每日自动整理":"手动生成"),16);
-            label("可在「我的」配置简报助手，启用模型与自动整理。",14);
+            label("在「我的 → 小知与自动整理」开启模型或自动整理。",14);
             action("生成今日简报",v->fetch());
-            button("和助手聊聊关注需求",false,v->chat());return;
+            button("和小知聊聊",false,v->chat());return;
         }
         try{
             JSONArray rows=new JSONArray(get("rows"));
@@ -724,6 +870,9 @@ public class Main extends Activity {
     void fetch(boolean replace){
         String previous=get("editionId");
         if(busy)return;
+        boolean active=false;
+        for(String u:Sources.split(get("sources")))if(!paused(u))active=true;
+        if(!active){toast("请先恢复至少一个订阅");settings();return;}
         busy=true;home();
         new Thread(()->{
             String result=Daily.make(p,false,replace);
@@ -737,7 +886,7 @@ public class Main extends Activity {
         }).start();
     }
     void aiSettings(){
-        reset(2,true);assistant=true;hero("简报助手","模型与自动整理");
+        reset(2,true);assistant=true;hero("小知","对话模型与自动整理");
         card();label("每日自动整理",20);
         label("每天 07:00 后联网时尝试一次，系统可能延迟。开启 AI 后也会自动调用并产生费用。",15);
         Switch daily=new Switch(this);daily.setMinHeight(dp(52));daily.setTextColor(INK);
