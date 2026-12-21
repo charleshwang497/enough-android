@@ -13,7 +13,7 @@ final class Dock extends LinearLayout {
     private final Paint pill=new Paint(Paint.ANTI_ALIAS_FLAG);
     private float position;
     private ValueAnimator slide;
-    private final String[] names={"今日","关注","我的"};
+    private final String[] names={"今日","我的"};
     Dock(Main m){
         super(m);owner=m;
         setGravity(Gravity.CENTER_VERTICAL);
@@ -21,8 +21,8 @@ final class Dock extends LinearLayout {
         setElevation(m.dp(5));
         setPadding(m.dp(6),m.dp(6),m.dp(6),m.dp(6));
         pill.setColor(m.night?0xffc2dbff:0xffd4f2dd);
-        for(int i=0;i<3;i++){
-            final int index=i;
+        for(int i=0;i<names.length;i++){
+            final int index=i==0?0:2;
             View icon=new View(m){
                 final Paint line=new Paint(Paint.ANTI_ALIAS_FLAG);
                 protected void onDraw(Canvas c){
@@ -34,10 +34,6 @@ final class Dock extends LinearLayout {
                         c.drawArc(5,6,19,20,180,180,false,line);
                         c.drawLine(2,14,22,14,line);c.drawLine(6,18,18,18,line);
                         c.drawLine(12,2,12,3,line);
-                    }else if(index==1){
-                        c.drawRoundRect(3,3,10,10,2,2,line);c.drawRoundRect(14,3,21,10,2,2,line);
-                        c.drawRoundRect(3,14,10,21,2,2,line);
-                        c.drawLine(14,17.5f,21,17.5f,line);c.drawLine(17.5f,14,17.5f,21,line);
                     }else{
                         c.drawCircle(12,7,4,line);c.drawArc(4,14,20,27,180,180,false,line);
                     }
@@ -56,14 +52,15 @@ final class Dock extends LinearLayout {
     }
     protected void onDraw(Canvas canvas){
         super.onDraw(canvas);
-        float inset=getPaddingLeft(),w=(getWidth()-2*inset)/3f,x=inset+position*w;
+        float inset=getPaddingLeft(),w=(getWidth()-2*inset)/names.length,x=inset+position*w;
         canvas.drawRoundRect(x,inset,x+w,getHeight()-inset,owner.dp(28),owner.dp(28),pill);
     }
-    void select(int index,boolean animate){
+    void select(int page,boolean animate){
+        int index=page==2?1:page;
         if(slide!=null)slide.cancel();
         setVisibility(index<0?GONE:VISIBLE);
         if(index<0)return;
-        for(int i=0;i<3;i++){
+        for(int i=0;i<names.length;i++){
             LinearLayout cell=(LinearLayout)getChildAt(i);
             cell.setSelected(i==index);cell.getChildAt(0).invalidate();
             ((TextView)cell.getChildAt(1)).setTextColor(i==index?INK:0xffc2d6ce);

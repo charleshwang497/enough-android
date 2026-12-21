@@ -50,7 +50,7 @@ public class Main extends Activity {
         nav=new Dock(this);
         LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,-2);
         bar.setMargins(dp(18),dp(8),dp(18),dp(12));root.addView(nav,bar);setContentView(root);
-        if(get("sources").isEmpty())intro();else if(state!=null&&state.getInt("page")==2)profile();else home();
+        if(get("sources").isEmpty())intro();else if(state!=null&&state.getBoolean("systemPage"))systemSettings();else if(state!=null&&state.getInt("page")==2)profile();else home();
     }
     void appearance(){
         int selected=p.getInt("appearance",0);
@@ -122,6 +122,15 @@ public class Main extends Activity {
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
         });
+        LinearLayout controls=new LinearLayout(this);
+        container.addView(controls);
+        for(int direction:new int[]{-1,1}){
+            TextView step=option(direction<0?"−":"＋");
+            step.setContentDescription((direction<0?"减少":"增加")+caption);
+            step.setOnClickListener(v->{int n=Math.max(1,Math.min(max,bar.getProgress()+direction));value.setText(""+n);});
+            if(direction==1)controls.addView(bar,new LinearLayout.LayoutParams(0,dp(48),1));
+            controls.addView(step,dp(48),dp(48));
+        }
         value.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int i,int n,int k){}
             public void onTextChanged(CharSequence s,int i,int n,int k){}
@@ -129,7 +138,7 @@ public class Main extends Activity {
                 try{int n=Integer.parseInt(s.toString());if(n>=1&&n<=max)bar.setProgress(n);}catch(NumberFormatException ignored){}
             }
         });
-        container.addView(bar,-1,dp(48));
+
     }
     void progress(JSONArray rows,Set<String> history)throws JSONException{
         int done=0;
@@ -155,24 +164,121 @@ public class Main extends Activity {
         }else label("本机反馈   ·   "+get("feedback"),14);
         action("结束阅读",v->finish());
     }
-    protected void onSaveInstanceState(Bundle state){state.putInt("page",tab);super.onSaveInstanceState(state);}
+    protected void onSaveInstanceState(Bundle state){state.putInt("page",tab);state.putBoolean("systemPage",systemPage);super.onSaveInstanceState(state);}
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
     GradientDrawable round(int color,int radius){
         GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;
     }
+    boolean following,systemPage;
+    View snack;
+    void undo(String text,Runnable restore){
+        if(snack!=null)stage.removeView(snack);
+        LinearLayout row=new LinearLayout(this);snack=row;
+        row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(16),0,dp(8),0);
+        row.setBackground(round(INK,18));row.setElevation(dp(5));
+        TextView info=new TextView(this);info.setText(text);info.setTextColor(PAPER);
+        row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        TextView cancel=new TextView(this);cancel.setText("撤销");cancel.setGravity(Gravity.CENTER);
+        cancel.setTypeface(Typeface.DEFAULT_BOLD);cancel.setTextColor(PAPER);
+        row.addView(cancel,dp(72),dp(54));
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+        pos.setMargins(dp(20),0,dp(20),dp(8));stage.addView(row,pos);
+        cancel.setOnClickListener(v->{if(snack==row){stage.removeView(row);snack=null;restore.run();}});
+        info.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        reveal(row);
+        row.postDelayed(()->{
+            if(snack!=row)return;
+            snack=null;
+            if(android.animation.ValueAnimator.areAnimatorsEnabled())
+                row.animate().alpha(0).translationY(dp(8)).setDuration(140).withEndAction(()->stage.removeView(row)).start();
+            else stage.removeView(row);
+        },6000);
+    }
+    void reveal(View view){
+        view.animate().cancel();
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled()){view.setAlpha(1);view.setTranslationY(0);return;}
+        view.setAlpha(.45f);view.setTranslationY(dp(8));
+        view.animate().translationY(0).alpha(1).setDuration(180).start();
+    }
+    TextView option(String title){
+        TextView b=new TextView(this);b.setTextSize(14);b.setText(title);
+        b.setGravity(Gravity.CENTER);b.setMinHeight(dp(48));b.setPadding(dp(4),dp(6),dp(4),dp(6));
+        paintChoice(b,false);return b;
+    }
+    void paintChoice(TextView b,boolean on){
+        b.setSelected(on);b.setTextColor(on?PAPER:INK);
+        b.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x4477a899),round(on?accent:soft,22),null));
+    }
+    void chips(EditText field,boolean conversation){
+        String[] tags={"AI","开源","科学","设计","效率","太空"};
+        LinearLayout row=null;
+        for(int i=0;i<tags.length;i++){
+            if(i%3==0){row=new LinearLayout(this);container.addView(row);}
+            String tag=tags[i];TextView b=option(tag);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(4),dp(2),0);
+            row.addView(b,lp);
+            Runnable update=()->paintChoice(b,keywordList(field,conversation).contains(tag));
+            update.run();
+            field.addTextChangedListener(new TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int i,int n,int k){}
+                public void onTextChanged(CharSequence s,int i,int n,int k){}
+                public void afterTextChanged(Editable s){update.run();}
+            });
+            b.setOnClickListener(v->{
+                String original=field.getText().toString();
+                if(conversation&&!original.isEmpty()&&!original.matches("关注(?:AI|开源|科学|设计|效率|太空)(?:、(?:AI|开源|科学|设计|效率|太空))*")){
+                    field.append("，关注"+tag);return;
+                }
+                Set<String> tagsNow=keywordList(field,conversation);
+                if(!tagsNow.remove(tag))tagsNow.add(tag);
+                field.setText((conversation&&!tagsNow.isEmpty()?"关注":"")+TextUtils.join(conversation?"、":",",tagsNow));
+                field.setSelection(field.length());
+            });
+        }
+    }
+    Set<String> keywordList(EditText field,boolean conversation){
+        String s=field.getText().toString();
+        if(conversation)s=s.replaceFirst("^关注","");
+        Set<String> list=new LinkedHashSet<>(Arrays.asList(s.split("[,，、]+")));list.remove("");return list;
+    }
+    void sourceTabs(LinearLayout list,Set<String> urls){
+        LinearLayout segment=new LinearLayout(this);container.addView(segment);
+        String[] names={"推荐","已订阅","全部"};
+        list.setTag(urls.isEmpty()?0:1);
+        for(int i=0;i<names.length;i++){
+            int selected=i;TextView item=option(names[i]);
+            segment.addView(item,new LinearLayout.LayoutParams(0,-2,1));
+            paintChoice(item,i==(Integer)list.getTag());
+            item.setOnClickListener(v->{
+                if((Integer)list.getTag()==selected)return;
+                list.setTag(selected);
+                for(int j=0;j<3;j++)paintChoice((TextView)segment.getChildAt(j),j==selected);
+                renderSources(list,urls);reveal(list);
+            });
+        }
+        container.addView(list);renderSources(list,urls);
+    }
+    void reader(String url){
+        if(secure(url))startActivity(new Intent(this,Reader.class).putExtra("url",url));
+        else toast("无法打开该链接");
+    }
     void navigate(int index){
-        if(index==tab&&!assistant&&!chatting){
+        if(index==tab&&!assistant&&!chatting&&!following&&!systemPage){
             if(android.animation.ValueAnimator.areAnimatorsEnabled())scroll.smoothScrollTo(0,0);
             else scroll.scrollTo(0,0);
             return;
         }
-        if(index==0)home();else if(index==1)settings();else profile();
+        if(index==0)home();else profile();
     }
-    void reset(int index){
+    void reset(int index){reset(index,false);}
+    void reset(int index,boolean child){
         if(lookup!=null)lookup.interrupt();
         lookup=null;
+        if(snack!=null){stage.removeView(snack);snack=null;}
+        boolean nested=assistant||chatting||following||systemPage;
+        following=false;systemPage=false;
         int prev=tab;
-        boolean motion=prev>=0&&prev!=index&&index>=0&&android.animation.ValueAnimator.areAnimatorsEnabled();
+        boolean motion=prev>=0&&(prev!=index||nested||child)&&index>=0&&android.animation.ValueAnimator.areAnimatorsEnabled();
         if(prev==0&&index!=0)readingY=scroll.getScrollY();
         if(outgoing!=null){
             outgoing.animate().cancel();stage.getOverlay().remove(outgoing);outgoing=null;
@@ -191,9 +297,9 @@ public class Main extends Activity {
         page=column();container=page;
         page.setPadding(dp(20),dp(14),dp(20),dp(22));scroll.addView(page);
         stage.addView(scroll,-1,-1);
-        nav.select(index,motion);
+        nav.select(index,motion&&prev!=index);
         if(motion){
-            int travel=dp(30)*Integer.signum(index-prev);
+            int travel=prev==index?(child?dp(18):-dp(18)):dp(30)*Integer.signum(index-prev);
             ScrollView old=outgoing;
             old.animate().translationX(-travel).alpha(0).setDuration(125).withEndAction(()->{
                 stage.getOverlay().remove(old);if(old==outgoing)outgoing=null;
@@ -208,13 +314,19 @@ public class Main extends Activity {
         }
         LinearLayout mast=new LinearLayout(this);mast.setGravity(Gravity.CENTER_VERTICAL);
         page.addView(mast);container=mast;
+        if(child){
+            TextView back=label("‹  返回",16);back.setMinHeight(dp(48));back.setGravity(Gravity.CENTER_VERTICAL);
+            back.setOnClickListener(v->onBackPressed());
+            back.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        }else{
         TextView brand=label("Enough",23);brand.setTypeface(Typeface.create("serif",Typeface.BOLD));
         brand.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        }
         label(LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("M 月 d 日   E",Locale.CHINA)),13);
         container=page;
     }
     public void onBackPressed(){
-        if(assistant){profile();return;} if(chatting&&tab==1){settings();return;} if(tab==-2){intro();return;} if(tab>0||tab<0&&!get("sources").isEmpty())home();else super.onBackPressed();
+        if(assistant||following||systemPage){profile();return;} if(chatting&&tab==2){settings();return;} if(tab==-2){intro();return;} if(tab>0||tab<0&&!get("sources").isEmpty())home();else super.onBackPressed();
     }
     TextView label(String s,int size){
         TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setLineSpacing(dp(size==16?6:3),1);
@@ -298,7 +410,7 @@ public class Main extends Activity {
         lookup.start();
     }
     void chat(){
-        reset(get("sources").isEmpty()?-2:1);
+        reset(get("sources").isEmpty()?-2:2,true);
         chatting=true;hero("关注助手","01   /   说出你的需求");
         PreferencesPlan[] draft={current()};
         List<String> lastTopics=new ArrayList<>();
@@ -308,6 +420,7 @@ public class Main extends Activity {
         EditText message=edit("可点示例填入，也可以自己写","unused","");
         message.setMinLines(2);message.setHint("关注 AI 和开源，每天五条，三分钟");
         message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(320)});
+        chips(message,true);
         TextView send=label("发送并联网找源 ↑",17);
         send.setBackground(round(accent,20));send.setTextColor(PAPER);send.setGravity(Gravity.CENTER);send.setMinHeight(dp(50));
         LinearLayout chatPage=page;
@@ -371,16 +484,15 @@ public class Main extends Activity {
     void settings(){configure(null);}
     void configure(PreferencesPlan draft){
         boolean first=get("sources").isEmpty();
-        reset(first?-2:1);hero("我的关注",draft==null?"来源与阅读偏好":"02   /   确认后才会保存");
+        reset(first?-2:2,true);following=!first;hero("我的关注",draft==null?"来源与阅读偏好":"02   /   确认后才会保存");
         if(draft==null)action("告诉助手想看什么 · 自动找源",v->chat());
         Set<String> urls=Sources.split(get("sources"));
 
         card();label("信息来源",20);
         label("最多 8 个。仅添加可信公开地址。",14);
-        LinearLayout list=column();container.addView(list);
-        renderSources(list,urls);
+        LinearLayout list=column();sourceTabs(list,urls);
         action("＋  添加网站或订阅",v->addSource(list,urls));
-        button("浏览精选目录",false,v->catalog(list,urls));
+
         card();label("阅读偏好",20);
         PreferencesPlan plan=draft==null?current():draft;
         EditText mins=edit("每日分钟数 · 1–15","unused",""+plan.minutes);
@@ -388,6 +500,7 @@ public class Main extends Activity {
         EditText count=edit("最多条数 · 1–10","unused",""+plan.count);
         count.setInputType(2);meter("简报条数",count,10);
         EditText terms=edit("关注词 · 任一命中，留空不限","unused",plan.terms);
+        chips(terms,false);
         EditText blocked=edit("屏蔽词 · 逗号分隔","unused",plan.blocked);
         EditText goal=edit("阅读目标 · 供模型排序","unused",plan.goal);
         container=page;
@@ -402,27 +515,26 @@ public class Main extends Activity {
                     .putString("mins",""+result.minutes).apply();toast("关注已保存");home();
             }catch(Exception e){toast("请检查分钟数、条数，或缩短关键词和目标");}
         });
-        button("取消",false,v->{if(first)intro();else home();});
+        button("取消",false,v->{if(first)intro();else profile();});
     }
     void renderSources(LinearLayout list,Set<String> urls){
         LinearLayout before=container;container=list;list.removeAllViews();
-        label("已选 "+urls.size()+" / 8   ·   点来源检查或移除",14);
-        for(String url:urls)button(p.getString("source:"+url,Sources.name(url)),false,v->new AlertDialog.Builder(this)
+        int mode=(Integer)list.getTag();
+        label("已选 "+urls.size()+" / 8   ·   保存后生效",14);
+        if(mode!=0)for(String url:urls)button(p.getString("source:"+url,Sources.name(url)),false,v->new AlertDialog.Builder(this)
             .setTitle(p.getString("source:"+url,Sources.name(url))).setMessage(url).setPositiveButton("检查更新内容",(d,i)->probe(url,list,urls))
-            .setNegativeButton("移除",(d,i)->{urls.remove(url);renderSources(list,urls);})
+            .setNegativeButton("移除",(d,i)->{urls.remove(url);renderSources(list,urls);
+                undo("已移除来源",()->{if(urls.size()<8){urls.add(url);renderSources(list,urls);}else toast("已达上限");});})
             .setNeutralButton("取消",null).show());
+        if(mode!=1)for(String url:Sources.urls)if(!urls.contains(url)){
+            button("＋  "+Sources.name(url),false,v->{
+                if(urls.size()>=8){toast("最多 8 个来源");return;}
+                urls.add(url);renderSources(list,urls);toast("已加入，请保存关注");
+            });
+        }
+        if(mode==0&&urls.containsAll(Arrays.asList(Sources.urls)))label("精选来源已全部加入。",15);
+        if(mode==1&&urls.isEmpty())label("点「推荐」选择来源，或添加网站。",15);
         container=before;
-    }
-    void catalog(LinearLayout list,Set<String> urls){
-        Set<String> copy=new LinkedHashSet<>(urls);
-        boolean[] checked=new boolean[Sources.names.length];
-        for(int i=0;i<checked.length;i++)checked[i]=copy.contains(Sources.urls[i]);
-        new AlertDialog.Builder(this).setTitle("精选来源").setMultiChoiceItems(Sources.names,checked,(d,i,on)->{
-            if(on)copy.add(Sources.urls[i]);else copy.remove(Sources.urls[i]);
-        }).setPositiveButton("应用选择",(d,i)->{
-            if(copy.size()>8){toast("最多 8 个来源");return;}
-            urls.clear();urls.addAll(copy);renderSources(list,urls);
-        }).setNegativeButton("取消",null).show();
     }
     void addSource(LinearLayout list,Set<String> urls){
         EditText input=new EditText(this);input.setHint("例如 github.com/RSSNext/Folo");
@@ -467,17 +579,29 @@ public class Main extends Activity {
         }).start();
     }
     void profile(){
-        reset(2);hero("个人空间","昵称与阅读偏好");
+        reset(2);hero(get("name").isEmpty()?"我的":get("name"),Sources.split(get("sources")).size()+" 个来源   ·   每日 "+get("mins")+" 分钟");
+        card();label("阅读与订阅",18);
+        action("我的关注   ›",v->settings());
+        button("简报助手   ›",false,v->aiSettings());
+        button("个人资料   ›",false,v->personal());
+        button("系统设置   ›",false,v->systemSettings());
+    }
+    void personal(){
+        reset(2,true);assistant=true;hero("个人资料","昵称与阅读目标");
         card();EditText name=edit("昵称","name","");name.setHint("如何称呼你？");
         EditText goal=edit("阅读目标","goal","");goal.setHint("例如，跟进独立开发工具");
         name.setSingleLine();goal.setSingleLine();
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
         goal.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});
-        label("目标会显示在首页。开启模型后，目标也将发送给所选服务。",14);
+        label("开启模型后，阅读目标会发送给所选服务。",14);
         action("保存个人资料",v->{p.edit().putString("name",name.getText().toString().trim())
-            .putString("goal",goal.getText().toString().trim()).apply();toast("已保存");home();});
+            .putString("goal",goal.getText().toString().trim()).apply();toast("已保存");profile();});
+        button("返回我的",false,v->profile());
+    }
+    void systemSettings(){
+        reset(2,true);systemPage=true;hero("系统设置","外观、版本与帮助");
         card();label("Enough   /   "+version,17);
-        action("简报助手 · AI 与自动整理",v->aiSettings());
+
         String[] modes={"跟随系统","晨光与潮汐","深夜月相"};
         button("外观   ·   "+modes[p.getInt("appearance",0)],false,v->new AlertDialog.Builder(this)
             .setTitle("选择外观").setSingleChoiceItems(modes,p.getInt("appearance",0),(d,i)->{
@@ -486,6 +610,7 @@ public class Main extends Activity {
         button("检查更新",false,v->check());
         button("重看入门指南",false,v->intro());
         button("开源项目 ↗",false,v->open("https://github.com/charleshwang497/enough-android"));
+        button("返回我的",false,v->profile());
     }
     void open(String url){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
@@ -569,18 +694,23 @@ public class Main extends Activity {
                 left++;card();
                 label(String.format(Locale.ROOT,"%02d   /   ",i+1)+Uri.parse(url).getHost()+"   ·   "+r.getString(3),13);
                 if(!r.optString(7).isEmpty())label("发布于 "+r.optString(7),13);
-                label(r.getString(0),21);
+                label(r.getString(0),21).setOnClickListener(v->reader(url));
                 if(!r.getString(4).isEmpty())label((r.optBoolean(6)?"AI 摘要   ":"摘录   ")+r.getString(4),16);
                 JSONArray links=r.optJSONArray(5);
-                button("查看依据   ·   "+(1+(links==null?0:links.length()))+" 篇原文  ↑",false,v->related(url,r.optString(0),links));
+                button("阅读原文",false,v->reader(url));
+                if(links!=null&&links.length()>0)button("查看依据   ·   "+(1+links.length())+" 篇原文  ↑",false,v->related(url,r.optString(0),links));
                 action("读完",v->{
-                    Set<String> h=seen();h.add(url);h.add(key);
+                    Set<String> prior=seen();Set<String> h=new HashSet<>(prior);h.add(url);h.add(key);
                     if(links!=null)for(int j=0;j<links.length();j++){
                         h.add(links.optJSONArray(j).optString(0));h.add(links.optJSONArray(j).optString(1));
                     }
                     int y=scroll.getScrollY();
                     p.edit().putStringSet("seen",h).apply();home();
                     ScrollView target=scroll;target.post(()->target.scrollTo(0,y));
+                    undo("已标记为读完",()->{
+                        p.edit().putStringSet("seen",prior).apply();home();
+                        ScrollView restored=scroll;restored.post(()->restored.scrollTo(0,y));
+                    });
                 });
             }
             if(left==0)finished(rows.length());
@@ -607,14 +737,19 @@ public class Main extends Activity {
         }).start();
     }
     void aiSettings(){
-        reset(2);assistant=true;hero("简报助手","先筛选，再合并，最后摘要");
+        reset(2,true);assistant=true;hero("简报助手","模型与自动整理");
         card();label("每日自动整理",20);
         label("每天 07:00 后联网时尝试一次，系统可能延迟。开启 AI 后也会自动调用并产生费用。",15);
-        boolean auto=p.getBoolean("auto",false);
-        button(auto?"关闭自动整理":"开启自动整理",false,v->{
-            if(Daily.schedule(this,!auto)){p.edit().putBoolean("auto",!auto).apply();aiSettings();}
-            else toast("系统未能安排任务，请手动生成");
+        Switch daily=new Switch(this);daily.setMinHeight(dp(52));daily.setTextColor(INK);
+        daily.setChecked(p.getBoolean("auto",false));
+        daily.setText(daily.isChecked()?"已开启自动整理":"仅手动生成");
+        daily.setOnClickListener(v->{
+            boolean enabled=daily.isChecked();
+            if(Daily.schedule(this,enabled))p.edit().putBoolean("auto",enabled).apply();
+            else{daily.setChecked(!enabled);toast("系统未能安排任务");}
+            daily.setText(daily.isChecked()?"已开启自动整理":"仅手动生成");
         });
+        container.addView(daily);
         card();label(get("secret").isEmpty()?"AI · 未开启":"当前使用 "+Agent.names[p.getInt("provider",0)],18);
         label("测试会向所选服务发送一次简短请求。启用后，助手发送输入和规则，简报发送阅读目标和最多 12 条标题、日期及摘录。可能计费，勿输入隐私数据。更换服务需要新密钥。",14);
         Spinner providers=new Spinner(this);
@@ -666,11 +801,11 @@ public class Main extends Activity {
         LinearLayout previous=container,body=column();container=body;
         label("事件依据",22);
         label("主要来源   ·   "+Uri.parse(url).getHost(),14);
-        button(title+"  ↗",false,v->open(url));
+        button(title,false,v->reader(url));
         if(links!=null)for(int i=0;i<links.length();i++){
             JSONArray link=links.optJSONArray(i);String other=link.optString(0);
             label("相关报道   ·   "+Uri.parse(other).getHost(),14);
-            button(link.optString(2)+"  ↗",false,v->open(other));
+            button(link.optString(2),false,v->reader(other));
         }
         container=previous;showSheet("事件依据",body);
     }

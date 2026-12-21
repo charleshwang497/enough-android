@@ -19,8 +19,7 @@ final class Agent {
             .put(new JSONObject().put("role","user").put("content",new JSONObject().put("goal",goal).put("items",entries).toString())));
     }
     static List<Item> decode(String raw,List<Item> items)throws Exception{
-        String content=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
-        JSONArray groups=new JSONObject(content).getJSONArray("events");
+        JSONArray groups=content(raw).getJSONArray("events");
         Set<Integer> used=new HashSet<>();
         List<Item> out=new ArrayList<>();
         for(int i=0;i<groups.length();i++){
@@ -43,11 +42,13 @@ final class Agent {
         if(used.size()!=items.size())throw new IOException();
         return out;
     }
-    static final String[] names={"OpenAI · GPT-4.1 mini","DeepSeek · Flash","通义千问 · Qwen Plus（北京）"};
-    static final String[] models={"gpt-4.1-mini","deepseek-flash","qwen-plus"};
+    static final String[] names={"OpenAI · GPT-4.1 mini","DeepSeek · Flash","通义千问 · Qwen Plus（北京）","MiniMax M4 · 国内","MiniMax M4 · 国际"};
+    static final String[] models={"gpt-4.1-mini","deepseek-flash","qwen-plus","MiniMax-M4","MiniMax-M4"};
     static String endpoint(int provider,String workspace){
         if(provider==0)return "https://api.openai.com/v1/chat/completions";
         if(provider==1)return "https://api.deepseek.com/chat/completions";
+        if(provider==3)return "https://api.minimax.cn/v1/chat/completions";
+        if(provider==4)return "https://api.minimax.io/v1/chat/completions";
         if(provider!=2||!workspace.matches("[a-zA-Z0-9-]{1,63}"))throw new IllegalArgumentException();
         return "https://"+workspace+".cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions";
     }
@@ -57,7 +58,9 @@ final class Agent {
             .put(new JSONObject().put("role","user").put("content",input)));
     }
     static JSONObject content(String raw)throws Exception{
-        return new JSONObject(new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content"));
+        String data=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();
+        if(data.startsWith("```")&&data.endsWith("```"))data=data.substring(data.indexOf('\n')+1,data.length()-3).trim();
+        return new JSONObject(data);
     }
     static PreferencesPlan plan(PreferencesPlan previous,String text,int provider,String workspace,String key)throws Exception{
         String instruction="你是订阅助手。根据用户指令修改上一份配置，未提及字段保持原值。只输出 JSON 对象，字段 goal 中文阅读目标最多80字，terms 匹配任一的关键词含中英文同义词，blocked 负面关键词，两者用英文逗号分隔的字符串，minutes 整数1到15，count 整数1到10。仅修改条数时间时不要改主题。";
@@ -69,9 +72,10 @@ final class Agent {
         if(provider!=0)body.remove("store");
         if(provider==1)body.put("thinking",new JSONObject().put("type","disabled"));
         if(provider==2)body.put("enable_thinking",false);
+        if(provider==3||provider==4)body.remove("response_format");
         HttpURLConnection c=(HttpURLConnection)new URL(endpoint(provider,workspace)).openConnection();
         try{
-            c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(35000);
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(provider>=3?65000:35000);
             c.setRequestMethod("POST");c.setDoOutput(true);
             c.setRequestProperty("Authorization","Bearer "+key);
             c.setRequestProperty("Content-Type","application/json");
