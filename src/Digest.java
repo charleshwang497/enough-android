@@ -1,6 +1,8 @@
 package io.github.charleshwang497.enough;
 
 import java.util.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.io.*;
 import java.net.*;
 import javax.xml.parsers.*;
@@ -11,6 +13,17 @@ public class Digest {
     static class Item {
         String title="", url="", body="", reason="";
         int score, seconds;
+        List<Item> related=new ArrayList<>();
+        String summary="",date="";
+        Set<String> grams;
+        Set<String> tokens(){
+            if(grams==null){
+                grams=new HashSet<>();
+                String k=key();
+                for(int i=1;i<k.length();i++)grams.add(k.substring(i-1,i+1));
+            }
+            return grams;
+        }
         String key(){return title.toLowerCase(Locale.ROOT).replaceAll("[\\p{P}\\s]+","");}
     }
     static boolean secure(String url){
@@ -51,6 +64,14 @@ public class Digest {
                 if(depth==fieldDepth){
                     String v=clean(value.toString());
                     if(field.equals("title"))item.title=v;
+                    if(field.equals("published")||field.equals("pubDate")||field.equals("date")||
+                       field.equals("updated")&&item.date.isEmpty()){
+                        try{
+                            item.date=(v.contains("T")&&v.matches("[0-9]{4}-.*")?
+                                OffsetDateTime.parse(v).toZonedDateTime():ZonedDateTime.parse(v,DateTimeFormatter.RFC_1123_DATE_TIME))
+                                .withZoneSameInstant(ZoneId.systemDefault()).toLocalDate().toString();
+                        }catch(Exception ignored){}
+                    }
                     if(field.equals("link")&&secure(v))item.url=v;
                     if(Arrays.asList("description","summary","content","encoded").contains(field)&&item.body.isEmpty())item.body=v;
                     fieldDepth=0;
@@ -64,6 +85,9 @@ public class Digest {
         return result;
     }
     static List<Item> select(List<Item> input,String terms,String blocked,Set<String> seen,int budget){
+        return rank(input,terms,blocked,seen,budget,10,true);
+    }
+    static List<Item> rank(List<Item> input,String terms,String blocked,Set<String> seen,int budget,int limit,boolean uniqueTitles){
         List<Item> sorted=new ArrayList<>(), out=new ArrayList<>();
         for(Item x:input){
             if(seen.contains(x.key())||seen.contains(x.url))continue;
@@ -80,11 +104,31 @@ public class Digest {
         Collections.sort(sorted,(a,b)->b.score-a.score);
         Set<String> used=new HashSet<>();
         for(Item x:sorted){
-            if(x.seconds>budget||used.contains(x.key())||used.contains(x.url))continue;
+            if(x.seconds>budget||uniqueTitles&&used.contains(x.key())||used.contains(x.url))continue;
             used.add(x.key()); used.add(x.url); budget-=x.seconds; out.add(x);
-            if(out.size()==10)break;
+            if(out.size()==limit)break;
         }
         return out;
+    }
+    static boolean same(Item a,Item b){
+        if(a.url.equals(b.url)||a.key().equals(b.key()))return true;
+        Set<String> x=a.tokens(), y=b.tokens();
+        if(Math.min(x.size(),y.size())<8 ||
+           !a.title.replaceAll("[^0-9]","").equals(b.title.replaceAll("[^0-9]","")))return false;
+        int common=0;
+        for(String t:x)if(y.contains(t))common++;
+        return 200*common>=78*(x.size()+y.size());
+    }
+    static List<Item> group(List<Item> items){
+        List<Item> groups=new ArrayList<>();
+        outer:for(Item x:items){
+            for(Item g:groups)if(same(g,x)){
+                if(!g.url.equals(x.url))g.related.add(x);
+                continue outer;
+            }
+            groups.add(x);
+        }
+        return groups;
     }
     static String match(String s,String words){
         for(String w:words.toLowerCase(Locale.ROOT).split("[,，\\s]+"))

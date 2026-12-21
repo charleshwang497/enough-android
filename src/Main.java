@@ -131,6 +131,7 @@ public class Main extends Activity {
         action("保存个人资料",v->{p.edit().putString("name",name.getText().toString().trim())
             .putString("goal",goal.getText().toString().trim()).apply();toast("已保存");home();});
         card();label("Enough   /   "+version,17);
+        action("简报助手 · AI 与自动整理",v->aiSettings());
         button("检查更新",false,v->check());
         button("重看入门指南",false,v->intro());
         button("开源项目 ↗",false,v->open("https://github.com/charleshwang497/enough-android"));
@@ -144,7 +145,7 @@ public class Main extends Activity {
         checking=true;toast("正在检查 GitHub 最新版本…");
         new Thread(()->{
             try{
-                JSONObject data=new JSONObject(new String(download("https://api.github.com/repos/charleshwang497/enough-android/releases/latest"),"UTF-8"));
+                JSONObject data=new JSONObject(new String(Daily.download("https://api.github.com/repos/charleshwang497/enough-android/releases/latest"),"UTF-8"));
                 String tag=data.getString("tag_name");
                 boolean update=Version.newer(tag,version);
                 String link=Version.ROOT+"/download/"+tag+"/Enough.apk";
@@ -179,6 +180,7 @@ public class Main extends Activity {
         blocked.setHint("广告，促销");
         card();EditText sources=edit("HTTPS 订阅   ·   每行一个，最多 8 个","sources",DEFAULTS);
         sources.setMinLines(3);sources.setGravity(Gravity.TOP);
+        action("从精选订阅中选择",v->catalog(sources));
         button("＋  添加订阅",false,v->{
             EditText url=new EditText(this);url.setHint("HTTPS 地址或 GitHub 作者/仓库");
             new AlertDialog.Builder(this).setTitle("添加 RSS 或 GitHub 项目").setView(url)
@@ -213,7 +215,8 @@ public class Main extends Activity {
         if(!today().equals(get("date"))){
             card();label("今天想读点什么？",21);
             label(get("sources").split("\n").length+" 个订阅源   ·   "+get("mins")+" 分钟   ·   最多 10 条",15);
-            label("优先展示与你的关注词匹配的内容。生成后，今天的清单就固定了。",16);
+            label((get("secret").isEmpty()?"本地摘录":"AI 中文摘要")+"  ·  "+(p.getBoolean("auto",false)?"每日自动整理":"手动生成"),16);
+            label("生成后今日清单固定。可在「我的」配置简报助手。",14);
             action("生成今日简报",v->fetch());
             button("调整阅读偏好",false,v->settings());return;
         }
@@ -221,6 +224,16 @@ public class Main extends Activity {
             JSONArray rows=new JSONArray(get("rows"));
             label(get("report"),14);
             Set<String> history=seen();
+            if(rows.length()>1){
+                StringBuilder outline=new StringBuilder();
+                for(int i=0;i<rows.length();i++){
+                    JSONArray r=rows.getJSONArray(i);
+                    if(!history.contains(r.getString(1))&&!history.contains(r.getString(2)))
+                        outline.append("•  ").append(Agent.clip(r.getString(0),54)).append("\n\n");
+                }
+                if(outline.length()>0)button("展开今日速览",false,v->new AlertDialog.Builder(this)
+                    .setTitle("今日速览").setMessage(outline.toString().trim()).setPositiveButton("开始阅读",null).show());
+            }
             int left=0;
             for(int i=0;i<rows.length();i++){
                 JSONArray r=rows.getJSONArray(i);
@@ -228,11 +241,17 @@ public class Main extends Activity {
                 if(history.contains(url)||history.contains(key))continue;
                 left++;card();
                 label(String.format(Locale.ROOT,"%02d   /   ",i+1)+Uri.parse(url).getHost()+"   ·   "+r.getString(3),13);
+                if(!r.optString(7).isEmpty())label("发布于 "+r.optString(7),13);
                 label(r.getString(0),21);
-                if(!r.getString(4).isEmpty())label("摘录   "+r.getString(4),16);
+                if(!r.getString(4).isEmpty())label((r.optBoolean(6)?"AI 摘要   ":"摘录   ")+r.getString(4),16);
+                JSONArray links=r.optJSONArray(5);
+                if(links!=null&&links.length()>0)button("另有 "+links.length()+" 篇相关报道",false,v->related(links));
                 button("查看原文  ↗",false,v->open(url));
                 action("读完",v->{
                     Set<String> h=seen();h.add(url);h.add(key);
+                    if(links!=null)for(int j=0;j<links.length();j++){
+                        h.add(links.optJSONArray(j).optString(0));h.add(links.optJSONArray(j).optString(1));
+                    }
                     int y=scroll.getScrollY();
                     p.edit().putStringSet("seen",h).apply();home();
                     scroll.post(()->scroll.scrollTo(0,y));
@@ -241,47 +260,63 @@ public class Main extends Activity {
             if(left==0){card();label("今天就读到这里。",22);label("已读完 "+rows.length()+" 条简报，明天见。",16);}
         }catch(JSONException e){label("简报读取失败",16);}
     }
-    byte[] download(String source)throws Exception{
-        HttpURLConnection c=(HttpURLConnection)new URL(source).openConnection();
-        c.setConnectTimeout(5000); c.setReadTimeout(6000); c.setInstanceFollowRedirects(false);
-        try{
-            if(c.getResponseCode()!=200)throw new IOException();
-            try(InputStream in=c.getInputStream()){
-                ByteArrayOutputStream buf=new ByteArrayOutputStream();
-                byte[] bytes=new byte[8192]; int n;
-                while((n=in.read(bytes))!=-1){
-                    if(buf.size()+n>2000000)throw new IOException();
-                    buf.write(bytes,0,n);
-                }
-                String xml=buf.toString("UTF-8");
-                if(xml.contains("<!DOCTYPE")||xml.indexOf(0)>=0)throw new IOException();
-                return buf.toByteArray();
-            }
-        }finally{c.disconnect();}
-    }
     void fetch(){
         if(busy)return;
         busy=true;home();
         new Thread(()->{
-            List<Item> all=new ArrayList<>();
-            String failures="";
-            for(String line:get("sources").split("\n")){
-                try{all.addAll(parse(new ByteArrayInputStream(download(line.trim()))));}
-                catch(Exception e){failures+="\n获取失败 · "+Uri.parse(line.trim()).getHost();}
-            }
-            int minutes=Integer.parseInt(get("mins"));
-            JSONArray rows=new JSONArray();int time=0;
-            for(Item x:select(all,get("terms"),get("blocked"),seen(),minutes*60)){
-                rows.put(new JSONArray().put(x.title).put(x.url).put(x.key()).put(x.reason)
-                  .put(x.body.length()>180?x.body.substring(0,180)+"…":x.body));
-                time+=x.seconds;
-            }
-            String report="获取 "+all.size()+" 条 · 入选 "+rows.length()+" 条 · 约 "+time+" 秒"+failures;
+            String result=Daily.make(p,false);
             runOnUiThread(()->{
                 busy=false;if(isDestroyed()||isFinishing())return;
-                if(rows.length()>0)p.edit().putString("date",today()).putString("rows",rows.toString()).putString("report",report).apply();
-                if(tab!=0){toast(rows.length()==0?"暂无内容":"简报已生成");return;} home();if(rows.length()==0)label(report+"\n暂无匹配内容，可更换订阅或稍后重试。",16);
+                if(tab!=0){toast(today().equals(get("date"))?"简报已生成":"暂无内容");return;}
+                home();
+                if(!today().equals(get("date"))){container=page;label(result+"\n暂无匹配内容，可调整关注或重试。",16);}
             });
         }).start();
+    }
+    void catalog(EditText input){
+        String[] names={"少数派   /   效率与生活","IT之家   /   科技快讯","Science   /   科学新闻","Ars Technica   /   深度科技","Google   /   官方博客","Folo   /   版本更新","Read You   /   版本更新"};
+        String[] urls={"https://sspai.com/feed","https://www.ithome.com/rss/","https://www.science.org/rss/news_current.xml","https://feeds.arstechnica.com/arstechnica/index","https://blog.google/rss/",DEFAULTS.split("\n")[0],DEFAULTS.split("\n")[1]};
+        Set<String> selected=new LinkedHashSet<>();
+        for(String s:input.getText().toString().split("\n"))if(!s.trim().isEmpty())selected.add(s.trim());
+        boolean[] checks=new boolean[names.length];
+        for(int i=0;i<names.length;i++)checks[i]=selected.contains(urls[i]);
+        new AlertDialog.Builder(this).setTitle("精选订阅 · 多选")
+            .setMultiChoiceItems(names,checks,(dialog,i,on)->{if(on)selected.add(urls[i]);else selected.remove(urls[i]);})
+            .setPositiveButton("应用选择",(d,i)->{input.setText(TextUtils.join("\n",selected));toast("请点保存关注");})
+            .setNegativeButton("取消",null).show();
+    }
+    void aiSettings(){
+        reset(2);hero("简报助手","先筛选，再合并，最后摘要");
+        card();label("每日自动整理",20);
+        label("每天 07:00 后联网时尝试一次，系统可能延迟。开启 AI 后也会自动调用并产生费用。",15);
+        boolean auto=p.getBoolean("auto",false);
+        button(auto?"关闭自动整理":"开启自动整理",false,v->{
+            if(Daily.schedule(this,!auto)){p.edit().putBoolean("auto",!auto).apply();aiSettings();}
+            else toast("系统未能安排任务，请手动生成");
+        });
+        card();label(get("secret").isEmpty()?"AI 摘要 · 未开启":"AI 摘要 · 已开启",20);
+        label("启用后将阅读目标及最多 12 条标题、摘录发送给 OpenAI GPT-4.1 mini，用于排序、事件合并和中文摘要。请勿使用私人订阅。API 按用量收费，密钥在手机加密保存。",15);
+        EditText token=edit("OpenAI API Key","unused","");
+        token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setHint("sk-…");token.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        action("同意并启用 AI",v->{
+            String key=token.getText().toString().trim();
+            if(!key.matches("sk-[A-Za-z0-9_-]{12,}")){toast("请检查 API Key");return;}
+            try{
+                p.edit().putString("secret",Vault.lock(key)).apply();
+                token.setText("");toast("下一份简报生效");aiSettings();
+            }catch(Exception e){toast("本机加密失败，未保存");}
+        });
+        if(!get("secret").isEmpty())button("停用并移除密钥",false,v->{p.edit().remove("secret").apply();aiSettings();});
+        container=page;button("返回个人空间",false,v->profile());
+    }
+    void related(JSONArray links){
+        String[] names=new String[links.length()];
+        for(int i=0;i<names.length;i++)names[i]=links.optJSONArray(i).optString(2);
+        new AlertDialog.Builder(this).setTitle("同一事件的其他报道").setItems(names,(d,i)->open(links.optJSONArray(i).optString(0))).show();
+    }
+    public void onResume(){
+        super.onResume();
+        if(tab==0&&!busy)home();
     }
 }
