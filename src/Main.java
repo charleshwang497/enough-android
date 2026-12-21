@@ -19,7 +19,9 @@ import android.text.*;
 import android.view.inputmethod.InputMethodManager;
 
 public class Main extends Activity {
-    static final int INK=0xff102f2c, PAPER=0xfff3f5f1, MUTED=0xff526861, SUN=0xffffba77;
+    int INK=0xff133c37,PAPER=0xfff4f6ef,MUTED=0xff526861;
+    int cardColor=Color.WHITE,soft=0xffeaf1eb,accent=0xff175e54,edge=0xffdfe8e2;
+    boolean night;
     static final String DEFAULTS="https://github.com/RSSNext/Folo/releases.atom\nhttps://github.com/ReadYouApp/ReadYou/releases.atom";
     SharedPreferences p;
     LinearLayout page,container;
@@ -37,20 +39,123 @@ public class Main extends Activity {
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     String get(String k){return p.getString(k,"");}
     public void onCreate(Bundle state){
-        super.onCreate(state);
-        p=getSharedPreferences("enough",0);
+        p=getSharedPreferences("enough",0);appearance();super.onCreate(state);
         try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
         catch(Exception e){throw new IllegalStateException(e);}
         getWindow().setStatusBarColor(PAPER);getWindow().setNavigationBarColor(PAPER);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().getDecorView().setSystemUiVisibility(night?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout root=column();root.setBackgroundColor(PAPER);
         stage=new FrameLayout(this);
         root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         nav=new Dock(this);
         LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,-2);
         bar.setMargins(dp(18),dp(8),dp(18),dp(12));root.addView(nav,bar);setContentView(root);
-        if(get("sources").isEmpty())intro();else home();
+        if(get("sources").isEmpty())intro();else if(state!=null&&state.getInt("page")==2)profile();else home();
     }
+    void appearance(){
+        int selected=p.getInt("appearance",0);
+        night=selected==2||selected==0&&(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        if(night){
+            setTheme(android.R.style.Theme_Material_NoActionBar);
+            INK=0xffedf3ff;PAPER=0xff101927;MUTED=0xffb6c7dc;
+            cardColor=0xff192638;soft=0xff25364b;accent=0xffa9ddcf;edge=0xff30445b;
+        }
+    }
+    void showSheet(String title,LinearLayout body){
+        Dialog dialog=new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView content=new ScrollView(this);
+        content.addView(body);
+        body.setPadding(dp(20),dp(10),dp(20),dp(20));
+        body.setBackground(round(cardColor,26));
+        LinearLayout previous=container;container=body;
+        button("收起",false,v->dialog.dismiss());container=previous;
+        dialog.setContentView(content);dialog.setTitle(title);
+        Window window=dialog.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setGravity(Gravity.BOTTOM);window.setDimAmount(.32f);
+        dialog.setCanceledOnTouchOutside(true);dialog.show();
+        int w=Math.min(getResources().getDisplayMetrics().widthPixels,dp(560));
+        body.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        window.setLayout(w,Math.min(body.getMeasuredHeight(),(int)(getResources().getDisplayMetrics().heightPixels*.78f)));
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            content.setTranslationY(dp(48));content.setAlpha(.1f);
+            content.animate().translationY(0).alpha(1).setDuration(230)
+                .setInterpolator(new android.view.animation.PathInterpolator(.18f,0,.2f,1)).start();
+        }
+    }
+    void sourcesSheet(List<Discovery.Hit> found,PreferencesPlan plan){
+        LinearLayout previous=container,body=column();container=body;
+        label("已验证 "+found.size()+" 个来源",22);
+        label("订阅时同时保存当前规则。",14);
+        for(Discovery.Hit hit:found){
+            LinearLayout tile=column();tile.setPadding(dp(14),dp(12),dp(14),dp(14));tile.setBackground(round(soft,18));
+            LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(-1,-2);layout.topMargin=dp(10);
+            body.addView(tile,layout);container=tile;
+            label(hit.name,18);
+            label(Uri.parse(hit.url).getHost()+"   ·   "+hit.total+" 篇可读"+(hit.date.isEmpty()?"":"   ·   "+hit.date),13);
+            label("「"+hit.topic+"」"+(hit.matches>0?"匹配 "+hit.matches+" 篇":"匹配来源名称"),14);
+            label(Agent.clip(hit.sample,86),16);
+            boolean subscribed=Sources.split(get("sources")).contains(hit.url);
+            if(subscribed)label("✓  已订阅",15);
+            else action("＋  一键订阅",v->{
+                Set<String> selected=Sources.split(get("sources"));
+                if(selected.size()>=8){toast("最多可订阅 8 个来源");return;}
+                selected.add(hit.url);
+                p.edit().putString("sources",TextUtils.join("\n",selected)).putString("terms",plan.terms)
+                    .putString("blocked",plan.blocked).putString("goal",plan.goal).putString("mins",""+plan.minutes)
+                    .putInt("limit",plan.count).putString("source:"+hit.url,hit.name).apply();
+                ((TextView)v).setText("✓  已订阅");v.setEnabled(false);toast("已保存，可继续选择");
+            });
+        }
+        container=previous;showSheet("推荐来源",body);
+    }
+    void meter(String caption,EditText value,int max){
+        SeekBar bar=new SeekBar(this);
+        bar.setContentDescription(caption);bar.setMin(1);bar.setMax(max);
+        bar.setProgress(Integer.parseInt(value.getText().toString()));
+        android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(accent);
+        bar.setProgressTintList(tint);bar.setThumbTintList(tint);
+        GradientDrawable dot=round(MUTED,2);dot.setSize(dp(3),dp(3));bar.setTickMark(dot);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int n,boolean user){if(user)value.setText(String.valueOf(n));}
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){}
+        });
+        value.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int i,int n,int k){}
+            public void onTextChanged(CharSequence s,int i,int n,int k){}
+            public void afterTextChanged(Editable s){
+                try{int n=Integer.parseInt(s.toString());if(n>=1&&n<=max)bar.setProgress(n);}catch(NumberFormatException ignored){}
+            }
+        });
+        container.addView(bar,-1,dp(48));
+    }
+    void progress(JSONArray rows,Set<String> history)throws JSONException{
+        int done=0;
+        for(int i=0;i<rows.length();i++){
+            JSONArray row=rows.getJSONArray(i);
+            if(history.contains(row.getString(1))||history.contains(row.getString(2)))done++;
+        }
+        label("今日已读   "+done+" / "+rows.length()+"      ·      "+get("mins")+" 分钟预算",15);
+        ProgressBar track=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        track.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+        track.setMax(rows.length());track.setProgress(done);
+        container.addView(track,-1,dp(10));
+    }
+    void finished(int count){
+        card();label("✓",32).setTextColor(accent);
+        label("今天就到这里。",23);label("已读完 "+count+" 件事。剩下的时间，留给自己。",16);
+        if(!today().equals(get("feedbackDay"))){
+            label("今天的内容有帮助吗？",15);
+            for(String reply:new String[]{"有帮助","希望少读一些"})button(reply,false,v->{
+                p.edit().putString("feedbackDay",today()).putString("feedback",reply).apply();
+                if(reply.equals("希望少读一些"))settings();else home();
+            });
+        }else label("本机反馈   ·   "+get("feedback"),14);
+        action("结束阅读",v->finish());
+    }
+    protected void onSaveInstanceState(Bundle state){state.putInt("page",tab);super.onSaveInstanceState(state);}
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
     GradientDrawable round(int color,int radius){
         GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;
@@ -65,6 +170,7 @@ public class Main extends Activity {
     }
     void reset(int index){
         if(lookup!=null)lookup.interrupt();
+        lookup=null;
         int prev=tab;
         boolean motion=prev>=0&&prev!=index&&index>=0&&android.animation.ValueAnimator.areAnimatorsEnabled();
         if(prev==0&&index!=0)readingY=scroll.getScrollY();
@@ -116,32 +222,33 @@ public class Main extends Activity {
         t.setPadding(0,dp(6),0,dp(6));container.addView(t);return t;
     }
     void card(){
-        container=column();GradientDrawable surface=round(Color.WHITE,24);surface.setStroke(1,0xffdfe8e2);container.setBackground(surface);
+        container=column();GradientDrawable surface=round(cardColor,24);surface.setStroke(1,edge);container.setBackground(surface);
         container.setPadding(dp(18),dp(14),dp(18),dp(18));
         LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.topMargin=dp(14);page.addView(container,l);
     }
     void hero(String title,String sub){
         FrameLayout frame=new FrameLayout(this);
-        GradientDrawable sky=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{INK,0xff205750,0xff437a6d});
+        GradientDrawable sky=new GradientDrawable(GradientDrawable.Orientation.TL_BR,night?new int[]{0xff202c47,0xff354968}:new int[]{0xffcce7df,0xfff9e9c9});
         sky.setCornerRadius(dp(26));frame.setBackground(sky);frame.setClipToOutline(true);
         LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.setMargins(0,dp(14),0,dp(4));page.addView(frame,l);
         frame.addView(new Horizon(this,tab),-1,-1);
-        container=column();container.setGravity(Gravity.CENTER_VERTICAL);container.setMinimumHeight(dp(148));
-        container.setPadding(dp(21),dp(16),dp(99),dp(24));frame.addView(container);
-        label(title,26).setTextColor(PAPER);label(sub,14).setTextColor(0xffc7ded4);container=page;
+        container=column();container.setGravity(Gravity.CENTER_VERTICAL);container.setMinimumHeight(dp(176));
+        container.setPadding(dp(21),dp(16),dp(98),dp(48));frame.addView(container);
+        TextView heading=label(title,25);heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
+        TextView note=label(sub,14);note.setTextColor(INK);note.setMaxLines(2);note.setEllipsize(TextUtils.TruncateAt.END);container=page;
     }
     void button(String title,boolean primary,View.OnClickListener listener){
         TextView b=new TextView(this);b.setGravity(Gravity.CENTER);b.setText(title);b.setTextSize(15);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        b.setTextColor(primary?Color.WHITE:INK);b.setMinHeight(dp(50));b.setPadding(dp(10),dp(10),dp(10),dp(10));
+        b.setTextColor(primary?PAPER:INK);b.setMinHeight(dp(50));b.setPadding(dp(10),dp(10),dp(10),dp(10));
         b.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x4488aa99),
-            round(primary?0xff156453:0xffedf3ee,18),null));b.setOnClickListener(listener);
+            round(primary?accent:soft,20),null));b.setOnClickListener(listener);
         LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.topMargin=dp(10);container.addView(b,l);
     }
     void action(String s,View.OnClickListener f){button(s,true,f);}
     EditText edit(String title,String key,String initial){
         label(title,15);EditText e=new EditText(this);e.setText(p.getString(key,initial));
         e.setTextSize(16);e.setTextColor(INK);e.setHintTextColor(MUTED);e.setMinHeight(dp(50));
-        e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setBackground(round(0xfff1f5f2,12));
+        e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setBackground(round(soft,14));
         container.addView(e);return e;
     }
     void intro(){
@@ -167,11 +274,12 @@ public class Main extends Activity {
             label("没有新主题。发送「关注机器人」即可联网找源。",14);return;
         }
         TextView status=label("正在搜索并验证 · "+TextUtils.join("、",topics),15);
+        LinearLayout originPage=page;
         lookup=new Thread(()->{
             List<Discovery.Hit> found=Discovery.search(topics,Sources.split(get("sources")),Discovery::fetch);
             if(Thread.currentThread().isInterrupted())return;
             runOnUiThread(()->{
-                if(isDestroyed()||isFinishing()||!status.isAttachedToWindow())return;
+                if(originPage!=page||isDestroyed()||isFinishing()||!status.isAttachedToWindow())return;
                 LinearLayout original=container;container=results;
                 status.setText(found.isEmpty()?"未发现新的可用来源。可能已订阅或网络受限，试试更短的主题。":
                     "已验证 "+found.size()+" 个新来源 · 点击订阅会同时保存上方规则");
@@ -179,23 +287,11 @@ public class Main extends Activity {
                     results.removeAllViews();LinearLayout prior=container;container=results;
                     recommendations(results,topics,plan);container=prior;
                 });
-                for(Discovery.Hit hit:found){
-                    label(hit.name,18);
-                    label(Uri.parse(hit.url).getHost()+"   ·   "+hit.total+" 篇可读"+(hit.date.isEmpty()?"":"   ·   最近 "+hit.date),13);
-                    label("「"+hit.topic+"」"+(hit.matches>0?"匹配 "+hit.matches+" 篇":"匹配来源名称")+"\n"+Agent.clip(hit.sample,86),15);
-                    action("一键订阅",v->{
-                        Set<String> selected=Sources.split(get("sources"));
-                        if(selected.size()>=8){toast("已达 8 个来源，请先在关注页移除一个");return;}
-                        selected.add(hit.url);
-                        p.edit().putString("sources",TextUtils.join("\n",selected)).putString("terms",plan.terms)
-                            .putString("blocked",plan.blocked).putString("goal",plan.goal)
-                            .putString("mins",""+plan.minutes).putInt("limit",plan.count)
-                            .putString("source:"+hit.url,hit.name).apply();
-                        ((TextView)v).setText("已订阅 ✓");v.setEnabled(false);
-                        toast("已保存，可继续订阅或返回今日");
-                    });
+                if(!found.isEmpty()){
+                    action("查看 "+found.size()+" 个推荐来源 ↑",v->sourcesSheet(found,plan));
+                    if(hasWindowFocus()&&!(getCurrentFocus() instanceof EditText))sourcesSheet(found,plan);
                 }
-                if(!found.isEmpty())button("前往今日简报",false,v->home());
+                if(!found.isEmpty())button("前往今日简报",false,v->{if(get("sources").isEmpty())toast("请先订阅一个来源");else home();});
                 container=original;
             });
         });
@@ -213,7 +309,8 @@ public class Main extends Activity {
         message.setMinLines(2);message.setHint("关注 AI 和开源，每天五条，三分钟");
         message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(320)});
         TextView send=label("发送并联网找源 ↑",17);
-        send.setBackground(round(INK,16));send.setTextColor(Color.WHITE);send.setGravity(Gravity.CENTER);send.setMinHeight(dp(50));
+        send.setBackground(round(accent,20));send.setTextColor(PAPER);send.setGravity(Gravity.CENTER);send.setMinHeight(dp(50));
+        LinearLayout chatPage=page;
         LinearLayout thread=column();container.addView(thread,0);
         LinearLayout examples=column();container.addView(examples);container=examples;
         for(String example:new String[]{"关注 AI 和开源，每天五条，三分钟","只看科学和太空，屏蔽广告","关注效率和设计，每天两分钟"})
@@ -223,7 +320,7 @@ public class Main extends Activity {
             if(text.isEmpty()){toast("先写下关注需求");return;}
             ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(message.getWindowToken(),0);
             if(lookup!=null)lookup.interrupt();
-            examples.removeAllViews();send.setEnabled(false);send.setText("正在整理…");message.setEnabled(false);
+            message.clearFocus();examples.removeAllViews();send.setEnabled(false);send.setText("正在整理…");message.setEnabled(false);
             Thread task=new Thread(()->{
                 PreferencesPlan next=null;
                 String mode="本地识别";
@@ -242,13 +339,17 @@ public class Main extends Activity {
                 }catch(Exception ignored){}
                 PreferencesPlan answer=next;String caption=mode;
                 runOnUiThread(()->{
-                    if(isDestroyed()||isFinishing()||!send.isAttachedToWindow())return;
+                    if(chatPage!=page||isDestroyed()||isFinishing()||!send.isAttachedToWindow())return;
                     send.setEnabled(true);send.setText("继续调整 ↑");message.setEnabled(true);
                     if(answer==null){toast("请缩短描述或手动设置");return;}
                     PreferencesPlan old=draft[0];
                     boolean unchanged=old.terms.equals(answer.terms)&&old.goal.equals(answer.goal)&&old.blocked.equals(answer.blocked)&&old.minutes==answer.minutes&&old.count==answer.count;
                     draft[0]=answer;container=thread;
-                    label("我   /   "+text,15).setGravity(Gravity.END);
+                    TextView bubble=label(text,16);bubble.setGravity(Gravity.END);
+                    bubble.setBackground(round(accent,18));bubble.setTextColor(PAPER);
+                    bubble.setPadding(dp(16),dp(12),dp(16),dp(12));
+                    LinearLayout.LayoutParams msg=new LinearLayout.LayoutParams(-2,-2);msg.gravity=Gravity.END;
+                    msg.setMargins(dp(26),dp(12),0,dp(8));bubble.setLayoutParams(msg);
                     label(caption,13);
                     if(unchanged)label("保留当前规则。",15);
                     label("每天最多 "+answer.count+" 条 · "+answer.minutes+" 分钟\n关注   "+(answer.terms.isEmpty()?"不限":answer.terms)+"\n屏蔽   "+(answer.blocked.isEmpty()?"无":answer.blocked),17);
@@ -283,8 +384,9 @@ public class Main extends Activity {
         card();label("阅读偏好",20);
         PreferencesPlan plan=draft==null?current():draft;
         EditText mins=edit("每日分钟数 · 1–15","unused",""+plan.minutes);
+        mins.setInputType(2);meter("阅读分钟数",mins,15);
         EditText count=edit("最多条数 · 1–10","unused",""+plan.count);
-        mins.setInputType(2);count.setInputType(2);
+        count.setInputType(2);meter("简报条数",count,10);
         EditText terms=edit("关注词 · 任一命中，留空不限","unused",plan.terms);
         EditText blocked=edit("屏蔽词 · 逗号分隔","unused",plan.blocked);
         EditText goal=edit("阅读目标 · 供模型排序","unused",plan.goal);
@@ -376,6 +478,11 @@ public class Main extends Activity {
             .putString("goal",goal.getText().toString().trim()).apply();toast("已保存");home();});
         card();label("Enough   /   "+version,17);
         action("简报助手 · AI 与自动整理",v->aiSettings());
+        String[] modes={"跟随系统","晨光与潮汐","深夜月相"};
+        button("外观   ·   "+modes[p.getInt("appearance",0)],false,v->new AlertDialog.Builder(this)
+            .setTitle("选择外观").setSingleChoiceItems(modes,p.getInt("appearance",0),(d,i)->{
+                d.dismiss();p.edit().putInt("appearance",i).apply();recreate();
+            }).show());
         button("检查更新",false,v->check());
         button("重看入门指南",false,v->intro());
         button("开源项目 ↗",false,v->open("https://github.com/charleshwang497/enough-android"));
@@ -419,7 +526,18 @@ public class Main extends Activity {
         if(get("sources").isEmpty()){intro();return;}
         reset(0);renderedDay=today();renderedEdition=get("date");
         String name=get("name"),goal=get("goal");
-        hero(name.isEmpty()?"今日简报":"你好，"+name,goal.isEmpty()?"今日预算  /  "+get("mins")+" 分钟":goal);
+        int hour=java.time.LocalTime.now().getHour();String greeting=hour<6?"夜深了":hour<12?"早安":hour<18?"下午好":"晚上好";
+        String headline=name.isEmpty()?greeting:greeting+"，"+name;
+        String note=goal.isEmpty()?"今天留 "+get("mins")+" 分钟，读点新鲜事。":goal;
+        if(today().equals(renderedEdition))try{
+            JSONArray articles=new JSONArray(get("rows"));Set<String> read=seen();int remaining=0;
+            for(int i=0;i<articles.length();i++){
+                JSONArray row=articles.getJSONArray(i);
+                if(!read.contains(row.getString(1))&&!read.contains(row.getString(2)))remaining++;
+            }
+            note=remaining==0?"今日简报已读完。":"还有 "+remaining+" 件事值得了解";
+        }catch(JSONException ignored){}
+        hero(headline,note);
         if(busy){page.addView(new ProgressBar(this));label("正在整理你的订阅…",17);return;}
         if(!today().equals(get("date"))){
             card();label("今天想读点什么？",21);
@@ -431,8 +549,8 @@ public class Main extends Activity {
         }
         try{
             JSONArray rows=new JSONArray(get("rows"));
+            Set<String> history=seen();progress(rows,history);
             label(get("report"),14);
-            Set<String> history=seen();
             if(rows.length()>1){
                 StringBuilder outline=new StringBuilder();
                 for(int i=0;i<rows.length();i++){
@@ -454,8 +572,7 @@ public class Main extends Activity {
                 label(r.getString(0),21);
                 if(!r.getString(4).isEmpty())label((r.optBoolean(6)?"AI 摘要   ":"摘录   ")+r.getString(4),16);
                 JSONArray links=r.optJSONArray(5);
-                if(links!=null&&links.length()>0)button("另有 "+links.length()+" 篇相关报道",false,v->related(links));
-                button("查看原文  ↗",false,v->open(url));
+                button("查看依据   ·   "+(1+(links==null?0:links.length()))+" 篇原文  ↑",false,v->related(url,r.optString(0),links));
                 action("读完",v->{
                     Set<String> h=seen();h.add(url);h.add(key);
                     if(links!=null)for(int j=0;j<links.length();j++){
@@ -466,7 +583,7 @@ public class Main extends Activity {
                     ScrollView target=scroll;target.post(()->target.scrollTo(0,y));
                 });
             }
-            if(left==0){card();label("今天就读到这里。",22);label("已读完 "+rows.length()+" 条简报，明天见。",16);}
+            if(left==0)finished(rows.length());
         }catch(JSONException e){label("简报读取失败",16);}
         container=page;
         button("按新规则重新生成",false,v->new AlertDialog.Builder(this).setTitle("替换今天的简报？")
@@ -545,10 +662,17 @@ public class Main extends Activity {
         if(!get("secret").isEmpty())button("停用并移除密钥",false,v->{p.edit().remove("secret").remove("provider").remove("workspace").apply();aiSettings();});
         container=page;button("返回个人空间",false,v->profile());
     }
-    void related(JSONArray links){
-        String[] names=new String[links.length()];
-        for(int i=0;i<names.length;i++)names[i]=links.optJSONArray(i).optString(2);
-        new AlertDialog.Builder(this).setTitle("同一事件的其他报道").setItems(names,(d,i)->open(links.optJSONArray(i).optString(0))).show();
+    void related(String url,String title,JSONArray links){
+        LinearLayout previous=container,body=column();container=body;
+        label("事件依据",22);
+        label("主要来源   ·   "+Uri.parse(url).getHost(),14);
+        button(title+"  ↗",false,v->open(url));
+        if(links!=null)for(int i=0;i<links.length();i++){
+            JSONArray link=links.optJSONArray(i);String other=link.optString(0);
+            label("相关报道   ·   "+Uri.parse(other).getHost(),14);
+            button(link.optString(2)+"  ↗",false,v->open(other));
+        }
+        container=previous;showSheet("事件依据",body);
     }
     public void onDestroy(){if(lookup!=null)lookup.interrupt();super.onDestroy();}
     public void onResume(){

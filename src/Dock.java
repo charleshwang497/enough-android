@@ -5,9 +5,10 @@ import android.graphics.*;
 import android.view.*;
 import android.widget.*;
 import android.view.animation.PathInterpolator;
-import static io.github.charleshwang497.enough.Main.*;
+
 
 final class Dock extends LinearLayout {
+    static final int INK=0xff103832;
     private final Main owner;
     private final Paint pill=new Paint(Paint.ANTI_ALIAS_FLAG);
     private float position;
@@ -16,10 +17,10 @@ final class Dock extends LinearLayout {
     Dock(Main m){
         super(m);owner=m;
         setGravity(Gravity.CENTER_VERTICAL);
-        setBackground(m.round(INK,32));
+        setBackground(m.round(m.night?0xff24364d:INK,32));
         setElevation(m.dp(5));
         setPadding(m.dp(6),m.dp(6),m.dp(6),m.dp(6));
-        pill.setColor(0xffd4f2dd);
+        pill.setColor(m.night?0xffc2dbff:0xffd4f2dd);
         for(int i=0;i<3;i++){
             final int index=i;
             View icon=new View(m){
@@ -68,7 +69,7 @@ final class Dock extends LinearLayout {
             ((TextView)cell.getChildAt(1)).setTextColor(i==index?INK:0xffc2d6ce);
         }
         if(!animate){position=index;invalidate();return;}
-        slide=ValueAnimator.ofFloat(position,index);slide.setDuration(285);
+        slide=ValueAnimator.ofFloat(position,index);slide.setDuration(260);
         slide.setInterpolator(new PathInterpolator(.2f,0,.15f,1));
         slide.addUpdateListener(a->{position=(Float)a.getAnimatedValue();invalidate();});
         slide.start();
