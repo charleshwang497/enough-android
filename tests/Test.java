@@ -7,6 +7,12 @@ public class Test {
         return parse(new ByteArrayInputStream(s.getBytes("UTF-8")));
     }
     public static void main(String[] args)throws Exception{
+        assert Version.newer("v0.10.0","0.2.0");
+        assert Version.newer("v1.0.0","0.9.9");
+        assert !Version.newer("v0.2.0","0.2.0");
+        assert !Version.newer("v0.1.9","0.2.0");
+        try {Version.newer("v1.0.0/other","0.2.0");throw new AssertionError();}
+        catch(IllegalArgumentException expected){}
         List<Item> a=xml("<rss><channel><item><title>发布</title><description>AI</description><link>https://a.com</link></item></channel></rss>");
         a.addAll(xml("<feed xmlns='http://www.w3.org/2005/Atom'><entry><title>AI!</title><link href='https://b.com'/></entry></feed>"));
         assert a.size()==2;

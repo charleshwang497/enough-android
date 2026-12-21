@@ -20,3 +20,9 @@
 ## 设计参考
 
 参考 [TrendRadar](https://github.com/sansan0/TrendRadar) 的关键词过滤、[Folo](https://github.com/RSSNext/Folo) 的订阅阅读、[Read You](https://github.com/ReadYouApp/ReadYou) 的原生阅读思路。可通过 [RSSHub](https://github.com/DIYgod/RSSHub) 将其他内容接入标准订阅。独立实现，未复制这些项目的代码。
+
+## v0.2 手机体验与分发
+
+新增日落图标、分区导航、首次使用指南、可编辑的本地昵称与阅读目标、GitHub 仓库快捷添加。保留原应用包名与存储格式。用户手动检查 GitHub Releases，版本按数值比较，只接受固定仓库下匹配版本的 Enough.apk，交给浏览器下载、系统校验签名与安装。网络失败时可前往发布页。尚未接入大模型。
+
+设备验收需覆盖旧版覆盖安装、保留当天清单、从头配置、重看引导、同版本检查与下一个版本的下载确认。
