@@ -19,13 +19,19 @@ import android.text.*;
 import android.view.inputmethod.InputMethodManager;
 
 public class Main extends Activity {
-    static final int INK=0xff143e38, PAPER=0xfff7f5ee, MUTED=0xff536860, SUN=0xffffba77;
+    static final int INK=0xff102f2c, PAPER=0xfff3f5f1, MUTED=0xff526861, SUN=0xffffba77;
     static final String DEFAULTS="https://github.com/RSSNext/Folo/releases.atom\nhttps://github.com/ReadYouApp/ReadYou/releases.atom";
     SharedPreferences p;
-    LinearLayout page,nav,container;
+    LinearLayout page,container;
+    Dock nav;
+    FrameLayout stage;
+    boolean assistant;
+    String renderedDay="",renderedEdition="";
+    int readingY;
+    ScrollView outgoing;
     ScrollView scroll;
     boolean busy,checking;
-    int tab;
+    int tab=-1;
     String version;
     String today(){return LocalDate.now().toString();}
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -35,78 +41,106 @@ public class Main extends Activity {
         p=getSharedPreferences("enough",0);
         try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
         catch(Exception e){throw new IllegalStateException(e);}
-        getWindow().setStatusBarColor(INK); getWindow().setNavigationBarColor(INK);
-        LinearLayout root=column(); root.setBackgroundColor(PAPER);
-        scroll=new ScrollView(this);page=column();
-        page.setPadding(dp(21),dp(22),dp(21),dp(30));scroll.addView(page);
-        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        nav=new LinearLayout(this);nav.setBackgroundColor(INK);root.addView(nav);setContentView(root);
+        getWindow().setStatusBarColor(PAPER);getWindow().setNavigationBarColor(PAPER);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        LinearLayout root=column();root.setBackgroundColor(PAPER);
+        stage=new FrameLayout(this);
+        root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
+        nav=new Dock(this);
+        LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,-2);
+        bar.setMargins(dp(18),dp(8),dp(18),dp(12));root.addView(nav,bar);setContentView(root);
         if(get("sources").isEmpty())intro();else home();
     }
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
     GradientDrawable round(int color,int radius){
         GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;
     }
-    void reset(int index){
-        ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(page.getWindowToken(),0);
-        tab=index;page.removeAllViews();container=page;scroll.scrollTo(0,0);
-        nav.removeAllViews();
-        if(index>=0){
-            String[] titles={"今日","关注","我的"};
-            for(int i=0;i<3;i++){
-                final int pos=i;
-                TextView t=new TextView(this);t.setGravity(Gravity.CENTER);
-                t.setText((pos==tab?"●  ":"")+titles[i]);t.setTextSize(16);
-                t.setTextColor(pos==tab?SUN:0xffe5ede7);
-                t.setOnClickListener(v->{if(pos==0)home();else if(pos==1)settings();else profile();});
-                nav.addView(t,new LinearLayout.LayoutParams(0,dp(60),1));
-            }
+    void navigate(int index){
+        if(index==tab&&!assistant){
+            if(android.animation.ValueAnimator.areAnimatorsEnabled())scroll.smoothScrollTo(0,0);
+            else scroll.scrollTo(0,0);
+            return;
         }
-        page.setAlpha(.45f);page.animate().alpha(1).setDuration(200).start();
-        label("E N O U G H     /     知 足                         "+today(),12);
+        if(index==0)home();else if(index==1)settings();else profile();
+    }
+    void reset(int index){
+        int prev=tab;
+        boolean motion=prev>=0&&prev!=index&&index>=0&&android.animation.ValueAnimator.areAnimatorsEnabled();
+        if(prev==0&&index!=0)readingY=scroll.getScrollY();
+        if(outgoing!=null){
+            outgoing.animate().cancel();stage.getOverlay().remove(outgoing);outgoing=null;
+        }
+        if(scroll!=null){
+            ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(scroll.getWindowToken(),0);
+            scroll.animate().cancel();
+            if(motion){
+                outgoing=scroll;
+                outgoing.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                stage.getOverlay().add(outgoing);
+            }else stage.removeView(scroll);
+        }
+        tab=index;assistant=false;
+        scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
+        page=column();container=page;
+        page.setPadding(dp(20),dp(14),dp(20),dp(22));scroll.addView(page);
+        stage.addView(scroll,-1,-1);
+        nav.select(index,motion);
+        if(motion){
+            int travel=dp(30)*Integer.signum(index-prev);
+            ScrollView old=outgoing;
+            old.animate().translationX(-travel).alpha(0).setDuration(125).withEndAction(()->{
+                stage.getOverlay().remove(old);if(old==outgoing)outgoing=null;
+            }).start();
+            scroll.setTranslationX(travel);scroll.setAlpha(0);
+            scroll.animate().alpha(1).translationX(0).setDuration(245)
+                .setInterpolator(new android.view.animation.PathInterpolator(.22f,.1f,.2f,1)).start();
+        }
+        if(index==0&&prev!=0&&readingY>0&&renderedDay.equals(today())){
+            ScrollView target=scroll;int y=readingY;
+            target.post(()->target.scrollTo(0,y));
+        }
+        LinearLayout mast=new LinearLayout(this);mast.setGravity(Gravity.CENTER_VERTICAL);
+        page.addView(mast);container=mast;
+        TextView brand=label("Enough",23);brand.setTypeface(Typeface.create("serif",Typeface.BOLD));
+        brand.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        label(LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("M 月 d 日   E",Locale.CHINA)),13);
+        container=page;
     }
     public void onBackPressed(){
-        if(tab==-2){intro();return;} if(tab>0||tab<0&&!get("sources").isEmpty())home();else super.onBackPressed();
+        if(assistant){profile();return;} if(tab==-2){intro();return;} if(tab>0||tab<0&&!get("sources").isEmpty())home();else super.onBackPressed();
     }
     TextView label(String s,int size){
-        TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setLineSpacing(dp(3),1);
+        TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setLineSpacing(dp(size==16?6:3),1);
         t.setTextColor(size<16?MUTED:INK);if(size>=20)t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setPadding(0,dp(6),0,dp(6));container.addView(t);return t;
     }
     void card(){
-        container=column();container.setBackground(round(Color.WHITE,22));
+        container=column();GradientDrawable surface=round(Color.WHITE,24);surface.setStroke(1,0xffdfe8e2);container.setBackground(surface);
         container.setPadding(dp(18),dp(14),dp(18),dp(18));
         LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.topMargin=dp(14);page.addView(container,l);
     }
     void hero(String title,String sub){
         FrameLayout frame=new FrameLayout(this);
-        frame.setBackground(round(INK,24));frame.setClipToOutline(true);
-        LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.setMargins(0,dp(12),0,dp(12));page.addView(frame,l);
-        frame.addView(new View(this){
-            protected void onDraw(Canvas c){
-                Paint brush=new Paint(1);brush.setColor(SUN);
-                float x=getWidth()-dp(46),y=getHeight()-dp(52);
-                c.drawCircle(x,y,dp(23),brush);
-                brush.setColor(INK);c.drawRect(0,y,getWidth(),getHeight(),brush);
-                brush.setColor(0xff77a89a);brush.setStrokeWidth(dp(1));
-                for(int i=0;i<6;i++)c.drawLine(x-dp(38-i*4),y+dp(i*6+3),getWidth(),y+dp(i*6+3),brush);
-            }
-        },-1,-1);
-        container=column();container.setPadding(dp(20),dp(22),dp(86),dp(22));frame.addView(container);
+        GradientDrawable sky=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{INK,0xff205750,0xff437a6d});
+        sky.setCornerRadius(dp(26));frame.setBackground(sky);frame.setClipToOutline(true);
+        LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.setMargins(0,dp(14),0,dp(4));page.addView(frame,l);
+        frame.addView(new Horizon(this,tab),-1,-1);
+        container=column();container.setGravity(Gravity.CENTER_VERTICAL);container.setMinimumHeight(dp(148));
+        container.setPadding(dp(21),dp(16),dp(99),dp(24));frame.addView(container);
         label(title,26).setTextColor(PAPER);label(sub,14).setTextColor(0xffc7ded4);container=page;
     }
     void button(String title,boolean primary,View.OnClickListener listener){
-        TextView b=new TextView(this);b.setGravity(Gravity.CENTER);b.setText(title);b.setTextSize(16);
+        TextView b=new TextView(this);b.setGravity(Gravity.CENTER);b.setText(title);b.setTextSize(15);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         b.setTextColor(primary?Color.WHITE:INK);b.setMinHeight(dp(50));b.setPadding(dp(10),dp(10),dp(10),dp(10));
         b.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x4488aa99),
-            round(primary?INK:0xffe7eee7,16),null));b.setOnClickListener(listener);
+            round(primary?0xff156453:0xffedf3ee,18),null));b.setOnClickListener(listener);
         LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.topMargin=dp(10);container.addView(b,l);
     }
     void action(String s,View.OnClickListener f){button(s,true,f);}
     EditText edit(String title,String key,String initial){
         label(title,15);EditText e=new EditText(this);e.setText(p.getString(key,initial));
         e.setTextSize(16);e.setTextColor(INK);e.setHintTextColor(MUTED);e.setMinHeight(dp(50));
-        e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setBackground(round(0xffeeefe9,12));
+        e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setBackground(round(0xfff1f5f2,12));
         container.addView(e);return e;
     }
     void intro(){
@@ -171,7 +205,7 @@ public class Main extends Activity {
     }
     void settings(){
         boolean first=get("sources").isEmpty();
-        reset(first?-2:1);label("我的关注",28);
+        reset(first?-2:1);hero("我的关注","订阅来源与阅读偏好");
         card();EditText mins=edit("每日预算   /   1–15 分钟","mins","3");
         mins.setInputType(2);
         EditText terms=edit("关注词   ·   匹配任一，留空不限","terms","");
@@ -208,7 +242,7 @@ public class Main extends Activity {
     Set<String> seen(){return new HashSet<>(p.getStringSet("seen",Collections.emptySet()));}
     void home(){
         if(get("sources").isEmpty()){intro();return;}
-        reset(0);
+        reset(0);renderedDay=today();renderedEdition=get("date");
         String name=get("name"),goal=get("goal");
         hero(name.isEmpty()?"今日简报":"你好，"+name,goal.isEmpty()?"今日预算  /  "+get("mins")+" 分钟":goal);
         if(busy){page.addView(new ProgressBar(this));label("正在整理你的订阅…",17);return;}
@@ -254,7 +288,7 @@ public class Main extends Activity {
                     }
                     int y=scroll.getScrollY();
                     p.edit().putStringSet("seen",h).apply();home();
-                    scroll.post(()->scroll.scrollTo(0,y));
+                    ScrollView target=scroll;target.post(()->target.scrollTo(0,y));
                 });
             }
             if(left==0){card();label("今天就读到这里。",22);label("已读完 "+rows.length()+" 条简报，明天见。",16);}
@@ -286,7 +320,7 @@ public class Main extends Activity {
             .setNegativeButton("取消",null).show();
     }
     void aiSettings(){
-        reset(2);hero("简报助手","先筛选，再合并，最后摘要");
+        reset(2);assistant=true;hero("简报助手","先筛选，再合并，最后摘要");
         card();label("每日自动整理",20);
         label("每天 07:00 后联网时尝试一次，系统可能延迟。开启 AI 后也会自动调用并产生费用。",15);
         boolean auto=p.getBoolean("auto",false);
@@ -317,6 +351,6 @@ public class Main extends Activity {
     }
     public void onResume(){
         super.onResume();
-        if(tab==0&&!busy)home();
+        if(tab==0&&!busy&&(!today().equals(renderedDay)||!get("date").equals(renderedEdition)))home();
     }
 }
