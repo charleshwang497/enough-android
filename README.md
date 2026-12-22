@@ -2,6 +2,13 @@
 
 Android 8+ 的有限阅读器。每天一份简报，读完就停。无需注册应用账号，无广告，无自建后端，无第三方运行库。
 
+## 0.10 · 小知的阅读记忆
+
+- 在卡片上点「多看这类」「少看这类」，再点一次可撤回。读完是弱信号，主动反馈优先。每篇只计一次。下次整理按标题推断的主题、来源、日期、手动关键词、报道重合和可选模型的重要性判断排序。手动屏蔽规则优先。
+- 在「我的 → 阅读记忆与来源检查」查看、暂停或清空学习记录。默认开启，偏好日志只在手机保存，包含条目及来源标识、粗粒度主题、反馈和日期。最多 120 条，满 60 天降权，满 180 天不参与计算。清空偏好不会清空已读记录和手动规则。可对小知说“你记住了什么”。
+- 每次整理对比来源前 20 条有效记录，双方至少各 5 篇且较小样本至少 75% 重合时展示最高重合的一对。优先建议暂停偏好较低的来源，分数相同时参考样本数量。仅在用户点按后暂停，可撤销或恢复。仅用标题和链接估算，不能证明两个站点完全重复。
+- 所有参与检查的来源成功读取且没有达到本地推荐阈值的候选时，显示“今天可以不用阅读”。可重新检查以查看低优先级内容。来源失效、未标日期、关键词未匹配、模型误判等都会影响结果，简报不保证完整覆盖。
+
 ## 0.9 · 小知
 
 点底栏中央的海鸟进入「小知」。对话属于当前应用会话，切换栏目后可继续，点「新对话」清空；离开时尚未完成的请求可能需要重发。无需模型密钥即可执行常用指令。自由问答需要在「我的 → 小知与自动整理」配置模型。
@@ -88,8 +95,9 @@ MIT License
 模型响应测试仅在开发机使用 org.json，无需真实密钥。将 Maven Central 的 org.json:json:20240303 放到 build/json.jar 后运行
 
 ```sh
-javac -encoding UTF-8 -cp build/json.jar -d build/test src/Digest.java src/Agent.java src/PreferencesPlan.java src/Sources.java src/Discovery.java src/Zhi.java tests/ZhiTest.java tests/AgentTest.java tests/SetupTest.java tests/DiscoveryTest.java
+javac -encoding UTF-8 -cp build/json.jar -d build/test src/Digest.java src/Agent.java src/PreferencesPlan.java src/Sources.java src/Discovery.java src/Zhi.java src/Reading.java tests/ReadingTest.java tests/ZhiTest.java tests/AgentTest.java tests/SetupTest.java tests/DiscoveryTest.java
 java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.DiscoveryTest
+java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.ReadingTest
 java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.ZhiTest
 java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.SetupTest
 java -ea -cp build/test:build/json.jar io.github.charleshwang497.enough.AgentTest

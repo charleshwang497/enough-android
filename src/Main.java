@@ -522,6 +522,9 @@ public class Main extends Activity {
         button("微调草案",false,v->configure(plan));container=before;
     }
     boolean localAction(Zhi.Intent intent,String text,LinearLayout actions){
+        if(text.matches(".*(记住了什么|阅读记忆|我的偏好|了解我|精简订阅|重复来源|重复的来源).*")){
+            say(false,memoryText());container=actions;action("阅读记忆与来源检查",v->memoryPage());container=page;return true;
+        }
         String known=Zhi.known(text);
         if(known!=null){
             Set<String> current=Sources.split(get("sources"));
@@ -539,6 +542,7 @@ public class Main extends Activity {
         switch(intent){
             case HELP:say(false,"我叫小知。试试「帮我找机器人资讯」「暂停少数派」「今天还有什么」或「每天只读三条」。换来源不会改变你的阅读规则。");return true;
             case TODAY:
+                if(quietDay()){say(false,"今天可以不用阅读。已检查的订阅中没有需要优先看的内容。");return true;}
                 StringBuilder outline=new StringBuilder();
                 if(today().equals(get("date")))try{
                     JSONArray rows=new JSONArray(get("rows"));Set<String> read=seen();
@@ -726,6 +730,7 @@ public class Main extends Activity {
         card();label("阅读与订阅",18);
         action("订阅管理   ›",v->settings());
         button("小知与自动整理   ›",false,v->aiSettings());
+        button("阅读记忆与来源检查   ›",false,v->memoryPage());
         button("个人资料   ›",false,v->personal());
         button("系统设置   ›",false,v->systemSettings());
     }
@@ -790,6 +795,93 @@ public class Main extends Activity {
     }
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     Set<String> seen(){return new HashSet<>(p.getStringSet("seen",Collections.emptySet()));}
+    Reading memory(){
+        return new Reading(p.getBoolean("learn",true)?get("signals"):"",LocalDate.now().toEpochDay());
+    }
+    void signal(JSONArray item,int amount){
+        if(!p.getBoolean("learn",true))return;
+        String url=item.optString(1),source=item.optString(8,Uri.parse(url).getHost());
+        if(amount==1){
+            JSONArray signals=Reading.parseLog(get("signals"));
+            for(int i=0;i<signals.length();i++){
+                JSONArray entry=signals.optJSONArray(i);
+                if(entry!=null&&entry.optString(0).equals(Reading.identity(url)))return;
+            }
+        }
+        p.edit().putString("signals",Reading.record(get("signals"),url,source,item.optString(0),amount,LocalDate.now().toEpochDay())).apply();
+    }
+    void feedback(JSONArray item){
+        if(!p.getBoolean("learn",true))return;
+        LinearLayout controls=new LinearLayout(this);container.addView(controls);
+        int value=0;JSONArray log=Reading.parseLog(get("signals"));String id=Reading.identity(item.optString(1));
+        for(int i=0;i<log.length();i++){
+            JSONArray e=log.optJSONArray(i);
+            if(e!=null&&id.equals(e.optString(0)))value=e.optInt(3);
+        }
+        final int[] choice={value};
+        TextView more=option("多看这类"),less=option("少看这类");
+        paintChoice(more,value==3);paintChoice(less,value==-3);
+        for(TextView b:new TextView[]{more,less}){
+            int amount=b==more?3:-3;
+            controls.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+            b.setOnClickListener(v->{
+                choice[0]=choice[0]==amount?0:amount;
+                signal(item,choice[0]);paintChoice(more,choice[0]==3);paintChoice(less,choice[0]==-3);
+                toast(choice[0]==0?"已取消反馈":"已记住，下次整理生效");
+            });
+        }
+    }
+    String memoryText(){
+        Reading m=memory();
+        if(!p.getBoolean("learn",true))return "本机学习已暂停，原有偏好保留。";
+        if(m.samples==0)return "还在了解你。读完或点「多看这类」「少看这类」，下次整理时我会参考。";
+        List<String> up=new ArrayList<>(),down=new ArrayList<>();
+        for(String[] row:Reading.subjects){
+            int n=m.scores.getOrDefault(row[0],0);
+            if(n>0)up.add(row[0]);if(n<0)down.add(row[0]);
+        }
+        for(String url:Sources.split(get("sources"))){
+            int n=m.scores.getOrDefault(Reading.identity(url),0);
+            if(n>0)up.add(sourceName(url));if(n<0)down.add(sourceName(url));
+        }
+        return "参考了 "+m.samples+" 条阅读反馈"+(up.isEmpty()?"":"\n优先看  ·  "+TextUtils.join("、",up))+
+            (down.isEmpty()?"":"\n少推荐  ·  "+TextUtils.join("、",down));
+    }
+    void memoryPage(){
+        reset(2,true);assistant=true;hero("阅读记忆","只保存在这台设备上");
+        card();label("小知记住了什么",20);label(memoryText(),16);
+        label("根据文章标题识别主题。读完是弱信号，主动反馈权重更高。最多参考 120 篇，60 天后减弱，180 天后不再参与。不会保存完整聊天记录。",14);
+        boolean learning=p.getBoolean("learn",true);
+        button(learning?"暂停学习与个性化":"恢复学习与个性化",false,v->{
+            p.edit().putBoolean("learn",!learning).remove("overlap").apply();memoryPage();
+        });
+        button("清空阅读记忆",false,v->new AlertDialog.Builder(this).setTitle("清空已学习的偏好？")
+            .setMessage("保留订阅、已读记录和手动规则。已生成的简报不变。")
+            .setPositiveButton("清空",(d,i)->{p.edit().remove("signals").remove("overlap").apply();memoryPage();})
+            .setNegativeButton("取消",null).show());
+        overlapAdvice(true);
+    }
+    boolean quietDay(){return today().equals(get("date"))&&p.getBoolean("quiet",false);}
+    void overlapAdvice(boolean explain){
+        JSONArray sample=Reading.parseLog(get("overlap"));
+        String a=sample.optString(0),b=sample.optString(1);
+        Set<String> urls=Sources.split(get("sources"));
+        if(!today().equals(get("overlapDay"))||(today().equals(get("dismissDay"))&&get("dismissPair").equals(Reading.identity(a+b)))||sample.length()<5||!urls.contains(a)||!urls.contains(b)||paused(a)||paused(b)){
+            if(explain){card();label("来源检查",19);label("暂无足够证据建议精简。生成简报时，每个来源取前 20 条，至少各有 5 条且较小样本重合达 75% 才提示。",14);}
+            return;
+        }
+        card();label("小知 · 来源重合 "+sample.optInt(4)+"%",19);
+        label(sourceName(a)+" 和 "+sourceName(b)+" 的较小样本有 "+sample.optInt(3)+" 篇，其中 "+sample.optInt(2)+" 篇链接或标题相似。",15);
+        label("建议先暂停「"+sourceName(a)+"」，保留另一份。可在订阅管理中恢复。",15);
+        button("暂停「"+sourceName(a)+"」",false,v->{
+            pause(a,true);if(tab==0)home();else memoryPage();
+            undo("已暂停这个来源",()->{pause(a,false);if(tab==0)home();else memoryPage();});
+        });
+        button("保留两者",false,v->{
+            p.edit().putString("dismissPair",Reading.identity(a+b)).putString("dismissDay",today()).apply();
+            if(tab==0)home();else memoryPage();
+        });
+    }
     void home(){
         if(get("sources").isEmpty()){
             if(!p.contains("sources")){intro();return;}
@@ -808,7 +900,7 @@ public class Main extends Activity {
             }
             note=remaining==0?"今日简报已读完。":"还有 "+remaining+" 件事值得了解";
         }catch(JSONException ignored){}
-        hero(headline,note);
+        hero(headline,quietDay()?"今天可以不用阅读":note);
         if(busy){page.addView(new ProgressBar(this));label("正在整理你的订阅…",17);return;}
         if(!today().equals(get("date"))){
             card();label("今天想读点什么？",21);
@@ -820,6 +912,13 @@ public class Main extends Activity {
         }
         try{
             JSONArray rows=new JSONArray(get("rows"));
+            if(quietDay()){
+                card();label("小知 · 今天可以不用阅读",21);
+                label("这次检查的订阅里，没有符合当前规则且值得优先看的新内容。",16);
+                label(get("report"),14);
+                button("仍想看看 · 重新检查，可能产生模型费用",false,v->fetch(true));
+                button("结束阅读",false,v->finish());overlapAdvice(false);return;
+            }
             Set<String> history=seen();progress(rows,history);
             label(get("report"),14);
             if(rows.length()>1){
@@ -843,9 +942,11 @@ public class Main extends Activity {
                 label(r.getString(0),21).setOnClickListener(v->reader(url));
                 if(!r.getString(4).isEmpty())label((r.optBoolean(6)?"AI 摘要   ":"摘录   ")+r.getString(4),16);
                 JSONArray links=r.optJSONArray(5);
+                feedback(r);
                 button("阅读原文",false,v->reader(url));
                 if(links!=null&&links.length()>0)button("查看依据   ·   "+(1+links.length())+" 篇原文  ↑",false,v->related(url,r.optString(0),links));
                 action("读完",v->{
+                    String previousSignals=get("signals");signal(r,1);
                     Set<String> prior=seen();Set<String> h=new HashSet<>(prior);h.add(url);h.add(key);
                     if(links!=null)for(int j=0;j<links.length();j++){
                         h.add(links.optJSONArray(j).optString(0));h.add(links.optJSONArray(j).optString(1));
@@ -854,12 +955,13 @@ public class Main extends Activity {
                     p.edit().putStringSet("seen",h).apply();home();
                     ScrollView target=scroll;target.post(()->target.scrollTo(0,y));
                     undo("已标记为读完",()->{
-                        p.edit().putStringSet("seen",prior).apply();home();
+                        p.edit().putStringSet("seen",prior).putString("signals",previousSignals).apply();home();
                         ScrollView restored=scroll;restored.post(()->restored.scrollTo(0,y));
                     });
                 });
             }
             if(left==0)finished(rows.length());
+            overlapAdvice(false);
         }catch(JSONException e){label("简报读取失败",16);}
         container=page;
         button("按新规则重新生成",false,v->new AlertDialog.Builder(this).setTitle("替换今天的简报？")
@@ -880,7 +982,7 @@ public class Main extends Activity {
                 busy=false;if(isDestroyed()||isFinishing())return;
                 if(tab!=0){toast(today().equals(get("date"))?"简报已生成":"暂无内容");return;}
                 home();
-                if(replace&&get("editionId").equals(previous))toast("未生成新内容，已保留原简报");
+                if(replace&&today().equals(get("date"))&&get("editionId").equals(previous))toast("未生成新内容，已保留原简报。"+result);
                 if(!today().equals(get("date"))){container=page;label(result+"\n暂无匹配内容，可调整关注或重试。",16);}
             });
         }).start();

@@ -12,7 +12,8 @@ import org.xml.sax.helpers.DefaultHandler;
 public class Digest {
     static class Item {
         String title="", url="", body="", reason="";
-        int score, seconds;
+        int score, seconds, priority, importance;
+        String source="";
         List<Item> related=new ArrayList<>();
         String summary="",date="";
         Set<String> grams;

@@ -48,6 +48,7 @@ public class Daily extends JobService {
             try{
                 List<Item> feed=parse(new ByteArrayInputStream(download(line.trim())));
                 if(feed.isEmpty())throw new IOException();
+                for(Item item:feed)item.source=line.trim();
                 feeds.add(feed);
             }catch(Exception e){failures+="\n获取失败 · "+android.net.Uri.parse(line.trim()).getHost();}
         }
@@ -55,7 +56,13 @@ public class Daily extends JobService {
         for(int i=0;i<100;i++)for(List<Item> feed:feeds)if(i<feed.size())all.add(feed.get(i));
         String cutoff=LocalDate.now().minusDays(2).toString();
         Collections.sort(all,(a,b)->Boolean.compare(b.date.compareTo(cutoff)>=0,a.date.compareTo(cutoff)>=0));
-        List<Item> choices=group(rank(all,terms,blocked,p.getStringSet("seen",Collections.emptySet()),Integer.MAX_VALUE,40,false));
+        LocalDate now=LocalDate.parse(day);
+        Reading memory=new Reading(p.getBoolean("learn",true)?p.getString("signals",""):"",now.toEpochDay());
+        JSONArray overlap=Reading.overlap(feeds,memory);
+        List<Item> ranked=rank(all,terms,blocked,p.getStringSet("seen",Collections.emptySet()),Integer.MAX_VALUE,800,false);
+        memory.prioritize(ranked,now);
+        List<Item> choices=group(ranked.subList(0,Math.min(40,ranked.size())));
+        memory.prioritize(choices,now);
         if(choices.size()>12)choices=new ArrayList<>(choices.subList(0,12));
         String mode="本地摘录";
         if(!secret.isEmpty()&&!choices.isEmpty()&&secret.equals(p.getString("secret",""))&&!Thread.currentThread().isInterrupted()){
@@ -63,22 +70,33 @@ public class Daily extends JobService {
                 choices=Agent.decode(Agent.call(Agent.request(choices,goal),provider,workspace,Vault.unlock(secret)),choices);mode="AI 摘要 · 请核对原文";
             }catch(Exception e){mode="AI 不可用，已用本地摘录。请检查密钥、额度或网络。";}
         }
+        memory.prioritize(choices,now);
+        boolean quiet=Reading.quiet(failures.isEmpty(),feeds.size(),choices);
+        if(!replace){
+            if(quiet)choices.clear();
+            else if(!choices.isEmpty()&&choices.get(0).priority>=3)choices.removeIf(x->x.priority<3);
+        }
         JSONArray rows=new JSONArray();int time=0,merged=0;
         for(Item x:choices){
+            if(memory.interest(x.source,x.title)>0)x.reason+=" · 阅读偏好";
             String body=x.summary.isEmpty()?Agent.clip(x.body,180):x.summary;
             int cost=15+(x.title.length()+body.length())/5;
             if(cost+time>budget)continue;
             JSONArray links=new JSONArray();
             for(Item other:x.related)links.put(new JSONArray().put(other.url).put(other.key()).put(other.title));
             merged+=links.length();
-            rows.put(new JSONArray().put(x.title).put(x.url).put(x.key()).put(x.reason).put(body).put(links).put(!x.summary.isEmpty()).put(x.date));
+            rows.put(new JSONArray().put(x.title).put(x.url).put(x.key()).put(x.reason).put(body).put(links).put(!x.summary.isEmpty()).put(x.date).put(x.source));
             time+=cost;
             if(rows.length()==limit)break;
         }
         String report="获取 "+all.size()+" 条 · 入选 "+rows.length()+" 件 · 合并 "+merged+" 条 · 约 "+time+" 秒\n"+mode+failures;
         if(Thread.currentThread().isInterrupted()||!day.equals(LocalDate.now().toString()))return "";
         SharedPreferences.Editor edit=p.edit().putString("attempt",day);
-        if(rows.length()>0)edit.putString("editionId",UUID.randomUUID().toString()).putString("date",day).putString("report",report).putString("rows",rows.toString());
+        edit.putString("overlap",overlap.toString()).putString("overlapDay",day);
+        if(replace&&day.equals(p.getString("date",""))&&p.getBoolean("quiet",false)&&!failures.isEmpty()&&rows.length()==0)
+            edit.remove("date").remove("quiet");
+        boolean keepOld=replace&&day.equals(p.getString("date",""))&&!p.getBoolean("quiet",false)&&rows.length()==0;
+        if(rows.length()>0||quiet&&!keepOld)edit.putBoolean("quiet",rows.length()==0).putString("editionId",UUID.randomUUID().toString()).putString("date",day).putString("report",report).putString("rows",rows.toString());
         edit.apply();return report;
     }
     static byte[] download(String source)throws Exception{return download(source,false);}
